@@ -5,7 +5,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import {
   ArrowLeft, Check, CheckCheck, ChevronDown, CircleUserRound, Download, FileText, LoaderCircle,
   Copy, Image, LogOut, MessageCircle, MoreHorizontal, Paperclip, Rocket,
-  Plus, Search, Send, Settings, Smile, UserPlus, X,
+  Plus, Search, Send, Settings, Smile, Sun, Moon, UserPlus, X,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
@@ -466,6 +466,7 @@ function AppShell() {
   const [messageCursor, setMessageCursor] = useState(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [section, setSection] = useState('chats');
+  const [conversationFilter, setConversationFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -664,6 +665,19 @@ function AppShell() {
       console.warn('Theme preference could not be saved:', error);
     }
   }, [theme]);
+
+  useEffect(() => {
+    function handleSearchShortcut(event) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      const input = window.matchMedia('(max-width: 880px)').matches
+        ? document.getElementById('user-search-input')
+        : document.getElementById('topbar-search-input');
+      input?.focus();
+    }
+    window.addEventListener('keydown', handleSearchShortcut);
+    return () => window.removeEventListener('keydown', handleSearchShortcut);
+  }, []);
 
   useEffect(() => {
     if (!active) {
@@ -956,20 +970,59 @@ function AppShell() {
 
   return (
     <div className={`app-screen ${active ? 'conversation-open' : ''}`}>
+      <header className="app-topbar">
+        <form className="app-topbar-search" onSubmit={searchUsers}>
+          <Search size={18} aria-hidden="true" />
+          <input
+            id="topbar-search-input"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setResults([]);
+              setSearching(false);
+              setSearchSubmitted(false);
+              searchRequestRef.current += 1;
+            }}
+            placeholder="Search..."
+            aria-label="Search users by exact username"
+          />
+          {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); setResults([]); setSearching(false); setSearchSubmitted(false); searchRequestRef.current += 1; }}><X size={15} /></button>}
+          <kbd>Ctrl+K</kbd>
+        </form>
+        <div className="topbar-actions">
+          <button type="button" className="icon-button theme-toggle" aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
+            {theme === 'light' ? <Sun size={20} /> : <Moon size={20} />}
+          </button>
+          <button type="button" className="topbar-user" aria-label="Open profile and settings" onClick={() => setShowProfile(true)}>
+            <Avatar person={user} size="small" online />
+          </button>
+        </div>
+      </header>
       <aside className="side-rail">
-        <div className="rail-brand"><MessageCircle size={22} fill="currentColor" /><span>Dream Chat</span></div>
+        <div className="rail-brand">
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <path d="M33.5 5.5C20.8 5.7 11 8.6 7.1 16.4c-2.7 5.3-.1 10.4 4.8 11.6 7.2 1.8 15.1-4.1 19.2-22.5Z" fill="currentColor" />
+            <path d="M7 34c5.1-8.5 11.8-14.9 21.7-21.1" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
+          </svg>
+          <span>DreamChat</span>
+        </div>
         <div className="rail-actions" aria-label="Main navigation">
           <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} badge={conversations.reduce((sum, item) => sum + item.unread, 0)} onClick={() => setSection('chats')} />
-          <RailButton icon={<Search />} label="Search" active={Boolean(query)} onClick={() => {
+          <RailButton icon={<Search />} label="Explore" active={Boolean(query)} onClick={() => {
             setSection('chats');
             setActive(null);
             requestAnimationFrame(() => document.getElementById('user-search-input')?.focus());
           }} />
           <RailButton icon={<CircleUserRound />} label="Status" active={section === 'status'} onClick={() => setSection('status')} />
           <RailButton icon={<UserPlus />} label="Groups" active={section === 'groups'} onClick={() => setSection('groups')} />
+          <RailButton icon={<Settings />} label="Settings" onClick={() => setShowProfile(true)} />
         </div>
         <div className="rail-bottom">
-          <button className="rail-profile" aria-label="Open profile" onClick={() => setShowProfile(true)}><Avatar person={user} size="small" /></button>
+          <div className="stay-connected-card"><b>Stay Connected</b><span>with DreamChat <span aria-hidden="true">❤️</span></span></div>
+          <button className="rail-profile" aria-label="Open profile" onClick={() => setShowProfile(true)}>
+            <Avatar person={user} size="small" online />
+            <span><b>{user.name}</b><small>@{user.username}</small></span>
+          </button>
         </div>
       </aside>
 
@@ -978,11 +1031,10 @@ function AppShell() {
           <div className="inbox-title-row">
             <div className="inbox-identity">
               <span className="eyebrow">DREAM CHAT</span>
-              <h1>@{user.username}</h1>
+              <h1>{section === 'chats' ? 'Messages' : section === 'status' ? 'Status' : 'Groups'}</h1>
             </div>
             <div className="inbox-actions">
               <button className="icon-button" aria-label="Create a group" onClick={() => setShowNewGroup(true)}><Plus size={21} /></button>
-              <button className="icon-button" aria-label="Settings" onClick={() => setShowProfile(true)}><Settings size={19} /></button>
             </div>
           </div>
           <form className="user-search-form" onSubmit={searchUsers}>
@@ -1027,9 +1079,15 @@ function AppShell() {
             </section>
           ) : section === 'chats' ? (
             <>
+              <div className="conversation-filters" role="group" aria-label="Filter conversations">
+                {['all', 'personal', 'groups'].map((filter) => (
+                  <button key={filter} type="button" className={conversationFilter === filter ? 'active' : ''} aria-pressed={conversationFilter === filter} onClick={() => setConversationFilter(filter)}>
+                    {filter === 'all' ? 'All' : filter === 'personal' ? 'Personal' : 'Groups'}
+                  </button>
+                ))}
+              </div>
               <StatusStrip statuses={statuses} currentUser={user} onCreate={() => setSection('status')} onOpenStatus={(status) => { setViewingStatus(status); if (status.user?._id !== user._id) markStatusViewed(status._id, loadData); }} />
-              <div className="section-heading section-heading-row"><span>Messages</span><button aria-label="New group" onClick={() => setShowNewGroup(true)}><Plus size={16} /> New group</button></div>
-              {conversations.map((entry) => (
+              {conversationFilter !== 'groups' && conversations.map((entry) => (
                 <div key={entry.user._id} className={`conversation-row ${active?.id === entry.user._id ? 'selected' : ''}`}>
                   <button type="button" className="conversation-profile-avatar" aria-label={`View ${entry.user.name}'s profile`} onClick={() => void openUserProfile(entry.user)}>
                     <Avatar person={entry.user} online={entry.user.isOnline} />
@@ -1045,13 +1103,13 @@ function AppShell() {
                   </div>
                 </div>
               ))}
-              {groups.map((group) => (
+              {conversationFilter !== 'personal' && groups.map((group) => (
                 <button key={group._id} className={`conversation-row ${active?.id === group._id ? 'selected' : ''}`} onClick={() => openConversation(group, 'group')}>
                   <Avatar person={{ name: group.name, photoURL: group.photoURL }} />
                   <span className="conversation-copy"><span className="conversation-line"><b>{group.name}</b><small>GROUP</small></span><span className="conversation-line"><small>{group.members.length} members</small></span></span>
                 </button>
               ))}
-              {!conversations.length && !groups.length && <EmptyPanel title="A good conversation starts here" detail="Search for a friend by exact username to say hello." />}
+              {(conversationFilter === 'groups' ? !groups.length : conversationFilter === 'personal' ? !conversations.length : !conversations.length && !groups.length) && <EmptyPanel title="A good conversation starts here" detail="Search for a friend by exact username to say hello." />}
             </>
           ) : section === 'status' ? (
             <StatusPage statuses={statuses} user={user} onChanged={loadData} />
@@ -1066,6 +1124,10 @@ function AppShell() {
       </aside>
 
       <main className={`chat-panel ${active ? 'chat-active' : ''}`}>
+        <svg className="chat-leaf-illustration" viewBox="0 0 360 360" aria-hidden="true">
+          <path d="M312 26C182 20 83 63 58 157c-17 63 17 111 73 108 88-5 149-92 181-239Z" fill="currentColor" />
+          <path d="M84 300c44-82 104-143 198-205M190 201c-9-47-5-86 10-122m-74 176c-6-35-5-66 5-95m93-4c28-13 55-20 83-20" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="5" />
+        </svg>
         {!active ? (
           <div className="welcome-panel">
             <div className="welcome-illustration"><div className="welcome-orbit"><MessageCircle size={45} /></div><span className="sparkle sparkle-a">✳</span><span className="sparkle sparkle-b">✳</span></div>
@@ -1174,13 +1236,14 @@ function AppShell() {
       <Toaster position="top-right" toastOptions={{ duration: 3500 }} />
       <nav className="mobile-nav">
         <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} onClick={() => { setSection('chats'); setActive(null); setMessages([]); }} />
-        <RailButton icon={<Search />} label="Search" active={Boolean(query)} onClick={() => {
+        <RailButton icon={<Search />} label="Explore" active={Boolean(query)} onClick={() => {
           setSection('chats');
           setActive(null);
           requestAnimationFrame(() => document.getElementById('user-search-input')?.focus());
         }} />
         <RailButton icon={<CircleUserRound />} label="Status" active={section === 'status'} onClick={() => { setSection('status'); setActive(null); setMessages([]); }} />
-        <RailButton icon={<CircleUserRound />} label="Profile" onClick={() => setShowProfile(true)} />
+        <RailButton icon={<UserPlus />} label="Groups" active={section === 'groups'} onClick={() => { setSection('groups'); setActive(null); setMessages([]); }} />
+        <RailButton icon={<Settings />} label="Settings" onClick={() => setShowProfile(true)} />
       </nav>
     </div>
   );
