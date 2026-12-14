@@ -3,9 +3,9 @@ import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import toast, { Toaster } from 'react-hot-toast';
 import {
-  ArrowLeft, Check, CheckCheck, ChevronDown, CircleUserRound, Download, FileText, LoaderCircle,
+  ArrowLeft, Check, CheckCheck, ChevronDown, CircleUserRound, Download, FileText, Info, LoaderCircle,
   Copy, Image, LogOut, MessageCircle, MoreHorizontal, Paperclip, Rocket,
-  Plus, Search, Send, Settings, Smile, Sun, Moon, UserPlus, X,
+  Plus, Search, Send, Settings, Smile, UserPlus, UsersRound, X,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
@@ -487,6 +487,9 @@ function AppShell() {
   const [menuMessage, setMenuMessage] = useState(null);
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [profilePanelOpen, setProfilePanelOpen] = useState(() => (
+    typeof window !== 'undefined' && window.matchMedia('(min-width: 1200px)').matches
+  ));
   const [viewingUser, setViewingUser] = useState(null);
   const [viewingUserLoading, setViewingUserLoading] = useState(false);
   const [viewingStatus, setViewingStatus] = useState(null);
@@ -520,6 +523,14 @@ function AppShell() {
     if (active.type === 'group') return groups.find((group) => group._id === active.id) || active;
     return conversations.find((entry) => entry.user._id === active.id)?.user || active.user || active;
   }, [active, conversations, groups]);
+  const unreadCount = useMemo(
+    () => conversations.reduce((total, entry) => total + (entry.unread || 0), 0),
+    [conversations],
+  );
+  const sharedImages = useMemo(
+    () => messages.filter((message) => message.type === 'image' && message.fileURL).slice(-3).reverse(),
+    [messages],
+  );
   useEffect(() => { activeRef.current = active; }, [active]);
   useEffect(() => { userRef.current = user; }, [user]);
 
@@ -679,10 +690,7 @@ function AppShell() {
     function handleSearchShortcut(event) {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
       event.preventDefault();
-      const input = window.matchMedia('(max-width: 880px)').matches
-        ? document.getElementById('user-search-input')
-        : document.getElementById('topbar-search-input');
-      input?.focus();
+      document.getElementById('user-search-input')?.focus();
     }
     window.addEventListener('keydown', handleSearchShortcut);
     return () => window.removeEventListener('keydown', handleSearchShortcut);
@@ -841,6 +849,7 @@ function AppShell() {
     scrollAdjustmentRef.current = null;
     shouldStickToBottomRef.current = true;
     setActive({ ...person, id, type, user: person });
+    setProfilePanelOpen(window.matchMedia('(min-width: 1200px)').matches);
     setSection('chats');
     setQuery('');
     setResults([]);
@@ -978,42 +987,14 @@ function AppShell() {
   if (!user) return <LoginPage />;
 
   return (
-    <div className={`app-screen ${active ? 'conversation-open' : ''}`}>
-      <header className="app-topbar">
-        <form className="app-topbar-search" onSubmit={searchUsers}>
-          <Search size={18} aria-hidden="true" />
-          <input
-            id="topbar-search-input"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setResults([]);
-              setSearching(false);
-              setSearchSubmitted(false);
-              searchRequestRef.current += 1;
-            }}
-            placeholder="Search..."
-            aria-label="Search users by exact username"
-          />
-          {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); setResults([]); setSearching(false); setSearchSubmitted(false); searchRequestRef.current += 1; }}><X size={15} /></button>}
-          <kbd>Ctrl+K</kbd>
-        </form>
-        <div className="topbar-actions">
-          <button type="button" className="icon-button theme-toggle" aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
-            {theme === 'light' ? <Sun size={20} /> : <Moon size={20} />}
-          </button>
-          <button type="button" className="topbar-user" aria-label="Open profile and settings" onClick={() => setShowProfile(true)}>
-            <Avatar person={user} size="small" online />
-          </button>
-        </div>
-      </header>
+    <div className={`app-screen ${active ? 'conversation-open' : ''} ${active && profilePanelOpen ? 'profile-panel-visible' : ''}`}>
       <aside className="side-rail">
         <div className="rail-brand">
           <DMark />
           <span>DreamChat</span>
         </div>
         <div className="rail-actions" aria-label="Main navigation">
-          <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} badge={conversations.reduce((sum, item) => sum + item.unread, 0)} onClick={() => setSection('chats')} />
+          <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} badge={unreadCount} onClick={() => setSection('chats')} />
           <RailButton icon={<CircleUserRound />} label="Status" active={section === 'status'} onClick={() => setSection('status')} />
           <RailButton icon={<UserPlus />} label="Groups" active={section === 'groups'} onClick={() => setSection('groups')} />
           <RailButton icon={<Settings />} label="Settings" onClick={() => setShowProfile(true)} />
@@ -1034,7 +1015,7 @@ function AppShell() {
               <h1>{section === 'chats' ? 'Messages' : section === 'status' ? 'Status' : 'Groups'}</h1>
             </div>
             <div className="inbox-actions">
-              <button className="icon-button" aria-label="Create a group" onClick={() => setShowNewGroup(true)}><Plus size={21} /></button>
+              <button className="icon-button" aria-label="Start a chat" onClick={() => document.getElementById('user-search-input')?.focus()}><Plus size={21} /></button>
             </div>
           </div>
           <form className="user-search-form" onSubmit={searchUsers}>
@@ -1051,11 +1032,12 @@ function AppShell() {
                   setSearchSubmitted(false);
                   searchRequestRef.current += 1;
                 }}
-                placeholder="Search"
+                placeholder="Search users..."
                 aria-label="Search by exact username"
               />
               {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); setResults([]); setSearching(false); setSearchSubmitted(false); searchRequestRef.current += 1; }}><X size={15} /></button>}
               <button className="username-search-submit" type="submit" aria-label="Search users" disabled={normalizeSearchUsername(query).length < 3 || searching}><Search size={17} /></button>
+              <kbd className="search-shortcut">Ctrl + K</kbd>
             </div>
             <p className="user-search-hint">Search by exact username to start a conversation.</p>
           </form>
@@ -1080,14 +1062,14 @@ function AppShell() {
           ) : section === 'chats' ? (
             <>
               <div className="conversation-filters" role="group" aria-label="Filter conversations">
-                {['all', 'personal', 'groups'].map((filter) => (
+                {['all', 'personal', 'groups', 'unread'].map((filter) => (
                   <button key={filter} type="button" className={conversationFilter === filter ? 'active' : ''} aria-pressed={conversationFilter === filter} onClick={() => setConversationFilter(filter)}>
-                    {filter === 'all' ? 'All' : filter === 'personal' ? 'Personal' : 'Groups'}
+                    {filter === 'all' ? 'All' : filter === 'personal' ? 'Personal' : filter === 'groups' ? 'Groups' : `Unread (${unreadCount})`}
                   </button>
                 ))}
               </div>
               <StatusStrip statuses={statuses} currentUser={user} onCreate={() => setSection('status')} onOpenStatus={(status) => { setViewingStatus(status); if (status.user?._id !== user._id) markStatusViewed(status._id, loadData); }} />
-              {conversationFilter !== 'groups' && conversations.map((entry) => (
+              {conversationFilter !== 'groups' && conversations.filter((entry) => conversationFilter !== 'unread' || entry.unread > 0).map((entry) => (
                 <div key={entry.user._id} className={`conversation-row ${active?.id === entry.user._id ? 'selected' : ''}`}>
                   <button type="button" className="conversation-profile-avatar" aria-label={`View ${entry.user.name}'s profile`} onClick={() => void openUserProfile(entry.user)}>
                     <Avatar person={entry.user} online={entry.user.isOnline} />
@@ -1103,13 +1085,13 @@ function AppShell() {
                   </div>
                 </div>
               ))}
-              {conversationFilter !== 'personal' && groups.map((group) => (
+              {conversationFilter !== 'personal' && conversationFilter !== 'unread' && groups.map((group) => (
                 <button key={group._id} className={`conversation-row ${active?.id === group._id ? 'selected' : ''}`} onClick={() => openConversation(group, 'group')}>
-                  <Avatar person={{ name: group.name, photoURL: group.photoURL }} />
+                  <span className="conversation-group-avatar" aria-hidden="true"><UsersRound size={23} /></span>
                   <span className="conversation-copy"><span className="conversation-line"><b>{group.name}</b><small>GROUP</small></span><span className="conversation-line"><small>{group.members.length} members</small></span></span>
                 </button>
               ))}
-              {(conversationFilter === 'groups' ? !groups.length : conversationFilter === 'personal' ? !conversations.length : !conversations.length && !groups.length) && <EmptyPanel title="A good conversation starts here" detail="Search for a friend by exact username to say hello." />}
+              {(conversationFilter === 'groups' ? !groups.length : conversationFilter === 'personal' ? !conversations.length : conversationFilter === 'unread' ? !conversations.some((entry) => entry.unread > 0) : !conversations.length && !groups.length) && <EmptyPanel title="A good conversation starts here" detail="Search for a friend by exact username to say hello." />}
             </>
           ) : section === 'status' ? (
             <StatusPage statuses={statuses} user={user} onChanged={loadData} />
@@ -1124,10 +1106,6 @@ function AppShell() {
       </aside>
 
       <main className={`chat-panel ${active ? 'chat-active' : ''}`}>
-        <svg className="chat-leaf-illustration" viewBox="0 0 360 360" aria-hidden="true">
-          <path d="M312 26C182 20 83 63 58 157c-17 63 17 111 73 108 88-5 149-92 181-239Z" fill="currentColor" />
-          <path d="M84 300c44-82 104-143 198-205M190 201c-9-47-5-86 10-122m-74 176c-6-35-5-66 5-95m93-4c28-13 55-20 83-20" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="5" />
-        </svg>
         {!active ? (
           <div className="welcome-panel">
             <div className="welcome-illustration"><div className="welcome-orbit"><MessageCircle size={45} /></div><span className="sparkle sparkle-a">✳</span><span className="sparkle sparkle-b">✳</span></div>
@@ -1144,7 +1122,10 @@ function AppShell() {
               {active.type === 'user' ? (
                 <button type="button" className="header-person" aria-label={`View ${activePerson?.name || 'user'}'s profile`} onClick={() => void openUserProfile(activePerson)}>
                   <Avatar person={activePerson} online={activePerson?.isOnline} />
-                  <span><b>{activePerson?.name || activePerson?.username}</b><small>{typing ? 'typing…' : activePerson?.isOnline ? 'Active now' : formatLastSeen(activePerson?.lastSeen)}</small></span>
+                  <span>
+                    <b>{activePerson?.name || activePerson?.username}</b>
+                    <small className={activePerson?.isOnline && activePerson?.privacy?.online !== 'nobody' ? 'presence-online' : 'presence-last-seen'}>{getPresenceText(activePerson, typing)}</small>
+                  </span>
                 </button>
               ) : (
                 <div className="header-person header-person-static">
@@ -1152,6 +1133,7 @@ function AppShell() {
                   <span><b>{activePerson?.name || activePerson?.username}</b><small>{activePerson?.members?.length || 0} members</small></span>
                 </div>
               )}
+              <button type="button" className="icon-button profile-panel-toggle" aria-label={profilePanelOpen ? 'Hide conversation details' : 'Show conversation details'} aria-expanded={profilePanelOpen} onClick={() => setProfilePanelOpen((open) => !open)}><Info size={20} /></button>
             </header>
             <div className="message-scroll" ref={scrollRef} onScroll={handleMessageScroll}>
               <div className="conversation-intro">
@@ -1176,14 +1158,17 @@ function AppShell() {
                 const own = message.sender?._id === user._id || message.sender === user._id;
                 const prior = messages[index - 1];
                 const showDate = !prior || new Date(prior.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
+                const senderId = message.sender?._id || message.sender;
+                const priorSenderId = prior?.sender?._id || prior?.sender;
+                const groupStart = !prior || showDate || senderId !== priorSenderId;
                 const isLastOwnMessage = own && !messages.slice(index + 1).some((item) => (item.sender?._id || item.sender) === user._id);
                 return (
-                  <div key={message._id} className={`message-wrap ${own ? 'message-own' : ''}`}>
+                  <div key={message._id} className={`message-wrap ${own ? 'message-own' : ''} ${groupStart ? 'message-group-start' : 'message-continuation'}`}>
                     {showDate && <div className="date-divider"><span>{formatDate(message.createdAt)}</span></div>}
-                    {!own && <button type="button" className="message-sender-profile" aria-label={`View ${message.sender?.name || 'sender'}'s profile`} onClick={() => void openUserProfile(message.sender)}>
+                    {!own && <button type="button" className={`message-sender-profile ${groupStart ? '' : 'message-avatar-spacer'}`} aria-label={`View ${message.sender?.name || 'sender'}'s profile`} onClick={() => void openUserProfile(message.sender)}>
                       <Avatar person={message.sender} size="small" />
                     </button>}
-                    <div className={`message-bubble ${own ? 'outgoing' : 'incoming'}`} onDoubleClick={() => reactToMessage(message._id, '❤️')}>
+                    <div className={`message-bubble ${own ? 'outgoing' : 'incoming'} ${message.type === 'image' ? 'message-image-bubble' : ''}`} onDoubleClick={() => reactToMessage(message._id, '❤️')}>
                       {active.type === 'group' && !own && <button type="button" className="sender-name" onClick={() => void openUserProfile(message.sender)}>{message.sender?.name || 'Dream Chat user'}</button>}
                       {message.replyTo && <div className="quoted-message">{message.replyTo.content || 'Attachment'}</div>}
                       {message.type === 'image' && (
@@ -1218,7 +1203,7 @@ function AppShell() {
               {reply && <div className="reply-bar"><span><small>REPLYING TO</small>{reply.content || 'Attachment'}</span><button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><X size={17} /></button></div>}
               <div className="composer-row">
                 <button type="button" title="Add emoji" aria-label="Add emoji" className="icon-button emoji-button" onClick={() => document.getElementById('emoji-picker')?.classList.toggle('visible')}><Smile size={19} /></button>
-                <div className="composer-input"><input value={text} onChange={(event) => onTyping(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder="Message..." aria-label="Message" maxLength={10000} /><div id="emoji-picker" className="emoji-panel"><Suspense fallback={<div className="emoji-loading">Loading emoji…</div>}><EmojiPicker onEmojiClick={chooseEmoji} height={350} width={300} /></Suspense></div></div>
+                <div className="composer-input"><input value={text} onChange={(event) => onTyping(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder="Type a message..." aria-label="Message" maxLength={10000} /><div id="emoji-picker" className="emoji-panel"><Suspense fallback={<div className="emoji-loading">Loading emoji…</div>}><EmojiPicker onEmojiClick={chooseEmoji} height={350} width={300} /></Suspense></div></div>
                 {!text.trim() && <label className="icon-button attach-button" aria-label="Attach a file"><Paperclip size={19} /><input type="file" accept="image/*,video/*,audio/*,application/pdf" onChange={(event) => { uploadFile(event.target.files?.[0]); event.target.value = ''; }} /></label>}
                 <button type="submit" className="send-button" aria-label="Send message" disabled={busy || !text.trim()}>{text.trim() ? 'Send' : <Send size={18} />}</button>
               </div>
@@ -1228,6 +1213,7 @@ function AppShell() {
         )}
       </main>
 
+      {active && <ConversationProfilePanel person={activePerson} isGroup={active.type === 'group'} open={profilePanelOpen} members={activePerson?.members || []} sharedImages={sharedImages} onClose={() => setProfilePanelOpen(false)} onPreview={setPreviewImage} />}
       {showProfile && <ProfileModal user={user} theme={theme} onThemeChange={setTheme} onClose={() => setShowProfile(false)} onSave={saveUser} onUpdateSettings={updateSettings} onLogout={onLogout} onDeleteAccount={onDeleteAccount} />}
       {viewingUser && <UserProfileModal user={viewingUser} loading={viewingUserLoading} onClose={closeUserProfile} onMessage={messageViewedUser} />}
       {showNewGroup && <NewGroupModal onClose={() => setShowNewGroup(false)} onCreated={(group) => { setGroups((current) => [group, ...current]); openConversation(group, 'group'); setShowNewGroup(false); }} />}
@@ -1236,16 +1222,64 @@ function AppShell() {
       <Toaster position="top-right" toastOptions={{ duration: 3500, style: { background: 'var(--surface-raised)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '999px', boxShadow: 'var(--shadow-soft)' } }} />
       <nav className="mobile-nav">
         <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} onClick={() => { setSection('chats'); setActive(null); setMessages([]); }} />
-        <RailButton icon={<Search />} label="Explore" active={Boolean(query)} onClick={() => {
-          setSection('chats');
-          setActive(null);
-          requestAnimationFrame(() => document.getElementById('user-search-input')?.focus());
-        }} />
         <RailButton icon={<CircleUserRound />} label="Status" active={section === 'status'} onClick={() => { setSection('status'); setActive(null); setMessages([]); }} />
         <RailButton icon={<UserPlus />} label="Groups" active={section === 'groups'} onClick={() => { setSection('groups'); setActive(null); setMessages([]); }} />
         <RailButton icon={<Settings />} label="Settings" onClick={() => setShowProfile(true)} />
       </nav>
     </div>
+  );
+}
+
+function ConversationProfilePanel({ person, isGroup, open, members, sharedImages, onClose, onPreview }) {
+  const presence = getPresenceText(person);
+  return (
+    <aside className={`conversation-details ${open ? 'open' : ''}`} aria-label="Conversation details" aria-hidden={!open} inert={!open}>
+      <header className="details-header">
+        <b>{isGroup ? 'Group details' : 'Contact details'}</b>
+        <button type="button" className="icon-button" aria-label="Close conversation details" onClick={onClose}><X size={19} /></button>
+      </header>
+      <div className="details-profile">
+        <Avatar person={person} size="xlarge" online={!isGroup && person?.isOnline && person?.privacy?.online !== 'nobody'} />
+        <h2>{person?.name || person?.username || 'Dream Chat'}</h2>
+        {!isGroup && person?.username && <p>@{person.username}</p>}
+        {!isGroup && presence && <small>{presence}</small>}
+        {isGroup && <small>{members.length} {members.length === 1 ? 'member' : 'members'}</small>}
+      </div>
+      {!isGroup && person?.bio && (
+        <section className="details-section">
+          <h3>About</h3>
+          <p>{person.bio}</p>
+        </section>
+      )}
+      {isGroup && members.length > 0 && (
+        <section className="details-section">
+          <h3>Members</h3>
+          <div className="details-members">
+            {members.map((member) => (
+              <div className="details-member" key={member._id}>
+                <Avatar person={member} size="small" online={member.isOnline && member.privacy?.online !== 'nobody'} />
+                <span>{member.name || member.username}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {sharedImages.length > 0 && (
+        <section className="details-section">
+          <div className="details-section-heading">
+            <h3>Shared Media</h3>
+            <button type="button" onClick={() => onPreview(sharedImages[0])}>View All <span aria-hidden="true">→</span></button>
+          </div>
+          <div className="details-media-grid">
+            {sharedImages.map((message) => (
+              <button type="button" key={message._id} aria-label={`Preview ${message.fileName || 'shared image'}`} onClick={() => onPreview(message)}>
+                <img src={message.fileURL} alt={message.fileName || 'Shared image'} loading="lazy" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+    </aside>
   );
 }
 
@@ -1713,6 +1747,13 @@ function formatDate(value) {
 function formatLastSeen(value) {
   if (!value) return 'offline';
   return `last here ${formatTime(value)}`;
+}
+
+function getPresenceText(person, typing = false) {
+  if (typing) return 'typing…';
+  if (person?.isOnline && person?.privacy?.online !== 'nobody') return 'Online';
+  if (person?.lastSeen && person?.privacy?.lastSeen !== 'nobody') return formatLastSeen(person.lastSeen);
+  return '';
 }
 
 function formatSize(bytes = 0) {
