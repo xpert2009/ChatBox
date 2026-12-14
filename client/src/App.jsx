@@ -495,6 +495,15 @@ function AppShell() {
   const userRef = useRef(user);
   const navigate = useNavigate();
   const userId = user?._id;
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('dream-chat-theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch (error) {
+      console.warn('Theme preference could not be loaded:', error);
+    }
+    return 'light';
+  });
 
   const activePerson = useMemo(() => {
     if (!active) return null;
@@ -644,8 +653,17 @@ function AppShell() {
   }, [applyLoadedData, fetchAppData, loadData, saveUser, userId]);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = 'dark';
-  }, []);
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute(
+      'content',
+      theme === 'dark' ? '#0C1210' : '#FFFFFF',
+    );
+    try {
+      localStorage.setItem('dream-chat-theme', theme);
+    } catch (error) {
+      console.warn('Theme preference could not be saved:', error);
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (!active) {
@@ -942,6 +960,11 @@ function AppShell() {
         <div className="rail-brand"><MessageCircle size={22} fill="currentColor" /><span>Dream Chat</span></div>
         <div className="rail-actions" aria-label="Main navigation">
           <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} badge={conversations.reduce((sum, item) => sum + item.unread, 0)} onClick={() => setSection('chats')} />
+          <RailButton icon={<Search />} label="Search" active={Boolean(query)} onClick={() => {
+            setSection('chats');
+            setActive(null);
+            requestAnimationFrame(() => document.getElementById('user-search-input')?.focus());
+          }} />
           <RailButton icon={<CircleUserRound />} label="Status" active={section === 'status'} onClick={() => setSection('status')} />
           <RailButton icon={<UserPlus />} label="Groups" active={section === 'groups'} onClick={() => setSection('groups')} />
         </div>
@@ -953,11 +976,14 @@ function AppShell() {
       <aside className="inbox-panel">
         <header className="inbox-header">
           <div className="inbox-title-row">
-            <div>
-              <span className="eyebrow">YOUR SPACE</span>
-              <h1>{section === 'chats' ? 'Messages' : section === 'status' ? 'Around you' : 'Your groups'}</h1>
+            <div className="inbox-identity">
+              <span className="eyebrow">DREAM CHAT</span>
+              <h1>@{user.username}</h1>
             </div>
-            <button className="icon-button" aria-label="Settings" onClick={() => setShowProfile(true)}><Settings size={19} /></button>
+            <div className="inbox-actions">
+              <button className="icon-button" aria-label="Create a group" onClick={() => setShowNewGroup(true)}><Plus size={21} /></button>
+              <button className="icon-button" aria-label="Settings" onClick={() => setShowProfile(true)}><Settings size={19} /></button>
+            </div>
           </div>
           <form className="user-search-form" onSubmit={searchUsers}>
             <label className="user-search-label" htmlFor="user-search-input">Find people by username</label>
@@ -973,13 +999,13 @@ function AppShell() {
                   setSearchSubmitted(false);
                   searchRequestRef.current += 1;
                 }}
-                placeholder="Enter exact username (e.g. john1234)"
+                placeholder="Search"
                 aria-label="Search by exact username"
               />
               {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); setResults([]); setSearching(false); setSearchSubmitted(false); searchRequestRef.current += 1; }}><X size={15} /></button>}
-              <button className="username-search-submit" type="submit" disabled={normalizeSearchUsername(query).length < 3 || searching}>Search</button>
+              <button className="username-search-submit" type="submit" aria-label="Search users" disabled={normalizeSearchUsername(query).length < 3 || searching}><Search size={17} /></button>
             </div>
-            <p className="user-search-hint">💡 Type exact username to find someone</p>
+            <p className="user-search-hint">Search by exact username to start a conversation.</p>
           </form>
         </header>
 
@@ -1001,8 +1027,8 @@ function AppShell() {
             </section>
           ) : section === 'chats' ? (
             <>
-              {statuses.length > 0 && <StatusStrip statuses={statuses} currentUser={user} onCreate={() => setSection('status')} onOpenStatus={(status) => { setViewingStatus(status); if (status.user?._id !== user._id) markStatusViewed(status._id, loadData); }} />}
-              <div className="section-heading section-heading-row"><span>RECENT</span><button aria-label="New group" onClick={() => setShowNewGroup(true)}><Plus size={16} /> New group</button></div>
+              <StatusStrip statuses={statuses} currentUser={user} onCreate={() => setSection('status')} onOpenStatus={(status) => { setViewingStatus(status); if (status.user?._id !== user._id) markStatusViewed(status._id, loadData); }} />
+              <div className="section-heading section-heading-row"><span>Messages</span><button aria-label="New group" onClick={() => setShowNewGroup(true)}><Plus size={16} /> New group</button></div>
               {conversations.map((entry) => (
                 <div key={entry.user._id} className={`conversation-row ${active?.id === entry.user._id ? 'selected' : ''}`}>
                   <button type="button" className="conversation-profile-avatar" aria-label={`View ${entry.user.name}'s profile`} onClick={() => void openUserProfile(entry.user)}>
@@ -1013,8 +1039,8 @@ function AppShell() {
                       <button type="button" className="conversation-profile-name" onClick={() => void openUserProfile(entry.user)}>{entry.user.name}</button>
                       <time>{formatTime(entry.lastMessage.createdAt)}</time>
                     </div>
-                    <button type="button" className="conversation-open" aria-label={`Open chat with ${entry.user.name}`} onClick={() => openConversation(entry.user)}>
-                      <span className="conversation-line"><small>{entry.lastMessage.sender?._id === user._id && <MessageStatusMark status={entry.lastMessage.status} />} {entry.lastMessage.content || 'Attachment'}</small>{entry.unread > 0 && <i className="unread-badge">{entry.unread}</i>}</span>
+                    <button type="button" className="conversation-open" aria-label={`Open chat with ${entry.user.name}${entry.unread > 0 ? `, ${entry.unread} unread messages` : ''}`} onClick={() => openConversation(entry.user)}>
+                      <span className="conversation-line"><small>{entry.lastMessage.sender?._id === user._id && <MessageStatusMark status={entry.lastMessage.status} />} {entry.lastMessage.content || 'Attachment'}</small>{entry.unread > 0 && <i className="unread-badge" aria-hidden="true">{entry.unread}</i>}</span>
                     </button>
                   </div>
                 </div>
@@ -1056,7 +1082,7 @@ function AppShell() {
               {active.type === 'user' ? (
                 <button type="button" className="header-person" aria-label={`View ${activePerson?.name || 'user'}'s profile`} onClick={() => void openUserProfile(activePerson)}>
                   <Avatar person={activePerson} online={activePerson?.isOnline} />
-                  <span><b>{activePerson?.name || activePerson?.username}</b><small>{typing ? 'typing…' : activePerson?.isOnline ? 'here now' : formatLastSeen(activePerson?.lastSeen)}</small></span>
+                  <span><b>{activePerson?.name || activePerson?.username}</b><small>{typing ? 'typing…' : activePerson?.isOnline ? 'Active now' : formatLastSeen(activePerson?.lastSeen)}</small></span>
                 </button>
               ) : (
                 <div className="header-person header-person-static">
@@ -1088,13 +1114,14 @@ function AppShell() {
                 const own = message.sender?._id === user._id || message.sender === user._id;
                 const prior = messages[index - 1];
                 const showDate = !prior || new Date(prior.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
+                const isLastOwnMessage = own && !messages.slice(index + 1).some((item) => (item.sender?._id || item.sender) === user._id);
                 return (
                   <div key={message._id} className={`message-wrap ${own ? 'message-own' : ''}`}>
                     {showDate && <div className="date-divider"><span>{formatDate(message.createdAt)}</span></div>}
                     {!own && <button type="button" className="message-sender-profile" aria-label={`View ${message.sender?.name || 'sender'}'s profile`} onClick={() => void openUserProfile(message.sender)}>
                       <Avatar person={message.sender} size="small" />
                     </button>}
-                    <div className={`message-bubble ${own ? 'outgoing' : 'incoming'}`}>
+                    <div className={`message-bubble ${own ? 'outgoing' : 'incoming'}`} onDoubleClick={() => reactToMessage(message._id, '❤️')}>
                       {active.type === 'group' && !own && <button type="button" className="sender-name" onClick={() => void openUserProfile(message.sender)}>{message.sender?.name || 'Dream Chat user'}</button>}
                       {message.replyTo && <div className="quoted-message">{message.replyTo.content || 'Attachment'}</div>}
                       {message.type === 'image' && (
@@ -1117,6 +1144,8 @@ function AppShell() {
                       <span className="message-meta"><time>{formatTime(message.createdAt)}</time>{own && <MessageStatusMark status={message.status} />}</span>
                       <button className="message-more" aria-label="Message actions" onClick={() => setMenuMessage(menuMessage === message._id ? null : message._id)}><MoreHorizontal size={14} /></button>
                       {menuMessage === message._id && <div className="message-menu"><button onClick={() => { setReply(message); setMenuMessage(null); }}>Reply</button><button onClick={() => navigator.clipboard.writeText(message.content || message.fileURL).then(() => toast.success('Copied'))}>Copy</button></div>}
+                      {message.reactions?.length > 0 && <div className="message-reaction-pill" aria-label="Message reactions">{message.reactions.map((reaction, reactionIndex) => <span key={`${reaction.emoji}-${reactionIndex}`}>{reaction.emoji}</span>)}</div>}
+                      {isLastOwnMessage && message.status === 'read' && <small className="seen-label">Seen</small>}
                     </div>
                   </div>
                 );
@@ -1126,9 +1155,10 @@ function AppShell() {
             <form className="composer" onSubmit={sendMessage}>
               {reply && <div className="reply-bar"><span><small>REPLYING TO</small>{reply.content || 'Attachment'}</span><button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><X size={17} /></button></div>}
               <div className="composer-row">
-                <label className="icon-button attach-button" aria-label="Attach a file"><Paperclip size={19} /><input type="file" accept="image/*,video/*,audio/*,application/pdf" onChange={(event) => { uploadFile(event.target.files?.[0]); event.target.value = ''; }} /></label>
-                <div className="composer-input"><input value={text} onChange={(event) => onTyping(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder="Write something kind…" aria-label="Message" maxLength={10000} /><button type="button" title="Add emoji" className="icon-button emoji-button" onClick={() => document.getElementById('emoji-picker')?.classList.toggle('visible')}><Smile size={19} /></button>                <div id="emoji-picker" className="emoji-panel"><Suspense fallback={<div className="emoji-loading">Loading emoji…</div>}><EmojiPicker onEmojiClick={chooseEmoji} height={350} width={300} /></Suspense></div></div>
-                <button type="submit" className="send-button" aria-label="Send message" disabled={busy || !text.trim()}><Send size={18} /></button>
+                <button type="button" title="Add emoji" aria-label="Add emoji" className="icon-button emoji-button" onClick={() => document.getElementById('emoji-picker')?.classList.toggle('visible')}><Smile size={19} /></button>
+                <div className="composer-input"><input value={text} onChange={(event) => onTyping(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder="Message..." aria-label="Message" maxLength={10000} /><div id="emoji-picker" className="emoji-panel"><Suspense fallback={<div className="emoji-loading">Loading emoji…</div>}><EmojiPicker onEmojiClick={chooseEmoji} height={350} width={300} /></Suspense></div></div>
+                {!text.trim() && <label className="icon-button attach-button" aria-label="Attach a file"><Paperclip size={19} /><input type="file" accept="image/*,video/*,audio/*,application/pdf" onChange={(event) => { uploadFile(event.target.files?.[0]); event.target.value = ''; }} /></label>}
+                <button type="submit" className="send-button" aria-label="Send message" disabled={busy || !text.trim()}>{text.trim() ? 'Send' : <Send size={18} />}</button>
               </div>
               <div className="composer-hint">Press <kbd>Enter</kbd> to send <span>·</span> Keep it kind.</div>
             </form>
@@ -1136,14 +1166,19 @@ function AppShell() {
         )}
       </main>
 
-      {showProfile && <ProfileModal user={user} onClose={() => setShowProfile(false)} onSave={saveUser} onUpdateSettings={updateSettings} onLogout={onLogout} onDeleteAccount={onDeleteAccount} />}
+      {showProfile && <ProfileModal user={user} theme={theme} onThemeChange={setTheme} onClose={() => setShowProfile(false)} onSave={saveUser} onUpdateSettings={updateSettings} onLogout={onLogout} onDeleteAccount={onDeleteAccount} />}
       {viewingUser && <UserProfileModal user={viewingUser} loading={viewingUserLoading} onClose={closeUserProfile} onMessage={messageViewedUser} />}
       {showNewGroup && <NewGroupModal onClose={() => setShowNewGroup(false)} onCreated={(group) => { setGroups((current) => [group, ...current]); openConversation(group, 'group'); setShowNewGroup(false); }} />}
-      {viewingStatus && <StoryViewer status={viewingStatus} onClose={() => setViewingStatus(null)} />}
+      {viewingStatus && <StoryViewer status={viewingStatus} statuses={statuses} onViewed={(status) => { if (status.user?._id !== user._id) markStatusViewed(status._id, loadData); }} onClose={() => setViewingStatus(null)} />}
       {previewImage && <ImagePreviewModal message={previewImage} userId={user._id} onClose={() => setPreviewImage(null)} onReact={reactToMessage} />}
       <Toaster position="top-right" toastOptions={{ duration: 3500 }} />
       <nav className="mobile-nav">
         <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} onClick={() => { setSection('chats'); setActive(null); setMessages([]); }} />
+        <RailButton icon={<Search />} label="Search" active={Boolean(query)} onClick={() => {
+          setSection('chats');
+          setActive(null);
+          requestAnimationFrame(() => document.getElementById('user-search-input')?.focus());
+        }} />
         <RailButton icon={<CircleUserRound />} label="Status" active={section === 'status'} onClick={() => { setSection('status'); setActive(null); setMessages([]); }} />
         <RailButton icon={<CircleUserRound />} label="Profile" onClick={() => setShowProfile(true)} />
       </nav>
@@ -1162,12 +1197,12 @@ function EmptyPanel({ title, detail }) {
 function StatusStrip({ statuses, currentUser, onCreate, onOpenStatus }) {
   const own = statuses.find((status) => status.user?._id === currentUser._id);
   return (
-    <section className="status-strip">
-      <button className="status-own" onClick={onCreate}>
-        <span className="status-ring"><Avatar person={currentUser} /></span><span><b>My status</b><small>{own ? 'Add to your story' : 'Share a small moment'}</small></span><Plus size={16} />
+    <section className="status-strip" aria-label="Stories and status updates">
+      <button className="status-own" aria-label={own ? 'Add to your story' : 'Create your story'} onClick={onCreate}>
+        <span className="status-ring"><Avatar person={currentUser} /></span><span><b>Your story</b><small>{own ? 'Add to story' : 'Share a moment'}</small></span><Plus size={16} />
       </button>
       {statuses.filter((status) => status.user?._id !== currentUser._id).slice(0, 4).map((status) => (
-        <button key={status._id} className="status-mini" onClick={() => onOpenStatus(status)}>
+        <button key={status._id} className="status-mini" aria-label={`View ${status.user?.name || 'user'}'s story`} onClick={() => onOpenStatus(status)}>
           <span className="status-ring"><Avatar person={status.user} /></span><span><b>{status.user?.name}</b><small>{formatTime(status.createdAt)}</small></span>
         </button>
       ))}
@@ -1220,7 +1255,7 @@ function StatusPage({ statuses, user, onChanged }) {
         <div className="status-create-actions"><div className="swatches">{['#315c55', '#725c8c', '#9d634d', '#315c7c'].map((value) => <button key={value} type="button" className={color === value ? 'chosen' : ''} style={{ backgroundColor: value }} onClick={() => setColor(value)} aria-label={`Set status background ${value}`} />)}<label className="status-file-button" aria-label="Choose status photo or video"><Image size={16} /><input type="file" accept="image/*,video/*" onChange={(event) => setFile(event.target.files?.[0] || null)} /></label></div><button type="submit" disabled={busy || (!content.trim() && !file)}>{busy ? 'Sharing…' : 'Share'}</button></div>
       </form>
       {[['YOUR STATUS', own], ['RECENT UPDATES', others]].map(([heading, items]) => <section key={heading}><div className="section-heading">{heading}</div>{items.length ? items.map((status) => <StatusRow key={status._id} status={status} onViewed={() => { setViewingStatus(status); if (status.user?._id !== user._id) markStatusViewed(status._id, onChanged); }} />) : <p className="quiet-state">Nothing here yet.</p>}</section>)}
-      {viewingStatus && <StoryViewer status={viewingStatus} onClose={() => setViewingStatus(null)} />}
+      {viewingStatus && <StoryViewer status={viewingStatus} statuses={statuses} onViewed={(status) => { if (status.user?._id !== user._id) markStatusViewed(status._id, onChanged); }} onClose={() => setViewingStatus(null)} />}
     </div>
   );
 }
@@ -1235,14 +1270,39 @@ function StatusRow({ status, onViewed }) {
   );
 }
 
-function StoryViewer({ status, onClose }) {
-  return <div className="story-overlay" role="dialog" aria-modal="true" aria-label="View status" onClick={onClose}>
-    <button className="story-close" aria-label="Close status" onClick={onClose}><X size={20} /></button>
-    <div className="story-card" style={{ backgroundColor: status.backgroundColor || '#315c55' }} onClick={(event) => event.stopPropagation()}>
-      <div className="story-progress"><i /></div>
-      <div className="story-author"><Avatar person={status.user} size="small" /><span><b>{status.user?.name || 'Your status'}</b><small>{formatTime(status.createdAt)}</small></span></div>
-      {status.type === 'text' ? <p>{status.content}</p> : status.type === 'video' ? <video src={status.fileURL} autoPlay controls playsInline /> : <img src={status.fileURL} alt="Shared status" />}
-      {status.user?.name && status.viewerCount > 0 && <small className="story-views">{status.viewerCount} views</small>}
+function StoryViewer({ status, statuses = [], onViewed, onClose }) {
+  const storyList = statuses.length ? statuses : [status];
+  const [currentId, setCurrentId] = useState(status._id);
+  const currentIndex = Math.max(0, storyList.findIndex((item) => item._id === currentId));
+  const current = storyList[currentIndex] || status;
+  function moveStory(direction) {
+    const nextIndex = currentIndex + direction;
+    if (nextIndex < 0 || nextIndex >= storyList.length) {
+      onClose();
+      return;
+    }
+    const nextStory = storyList[nextIndex];
+    setCurrentId(nextStory._id);
+    onViewed?.(nextStory);
+  }
+  useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') onClose();
+      if (event.key === 'ArrowLeft') moveStory(-1);
+      if (event.key === 'ArrowRight') moveStory(1);
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  });
+  return <div className="story-overlay" role="dialog" aria-modal="true" aria-label="View story" onClick={onClose}>
+    <button className="story-close" aria-label="Close story" onClick={onClose}><X size={20} /></button>
+    <div className="story-card" style={{ backgroundColor: current.backgroundColor || '#315c55' }} onClick={(event) => event.stopPropagation()}>
+      <div className="story-progress" aria-hidden="true">{storyList.map((item, index) => <span key={item._id}><i className={index === currentIndex ? 'current' : index < currentIndex ? 'complete' : ''} /></span>)}</div>
+      <div className="story-author"><Avatar person={current.user} size="small" /><span><b>{current.user?.name || 'Your status'}</b><small>{formatTime(current.createdAt)}</small></span></div>
+      <div className="story-content">{current.type === 'text' ? <p>{current.content}</p> : current.type === 'video' ? <video src={current.fileURL} autoPlay controls playsInline /> : <img src={current.fileURL} alt="Shared story" />}</div>
+      {current.user?.name && current.viewerCount > 0 && <small className="story-views">{current.viewerCount} views</small>}
+      <button type="button" className="story-tap-zone story-tap-left" aria-label="Previous story" onClick={() => moveStory(-1)} />
+      <button type="button" className="story-tap-zone story-tap-right" aria-label="Next story" onClick={() => moveStory(1)} />
     </div>
   </div>;
 }
@@ -1362,7 +1422,7 @@ function UserProfileModal({ user, loading, onClose, onMessage }) {
   );
 }
 
-function ProfileModal({ user, onClose, onSave, onUpdateSettings, onLogout, onDeleteAccount }) {
+function ProfileModal({ user, theme, onThemeChange, onClose, onSave, onUpdateSettings, onLogout, onDeleteAccount }) {
   const [name, setName] = useState(user.name);
   const [bio, setBio] = useState(user.bio || '');
   const [username, setUsername] = useState(user.username);
@@ -1510,7 +1570,7 @@ function ProfileModal({ user, onClose, onSave, onUpdateSettings, onLogout, onDel
         <label className="privacy-toggle"><span><b>Read receipts</b><small>Share when you have read a message</small></span><input type="checkbox" checked={privacy.readReceipts} onChange={(event) => savePrivacy('readReceipts', event.target.checked)} /></label>
         <button className="logout-button" onClick={onLogout}><LogOut size={16} /> Sign out</button>
       </div> : <div className="privacy-panel">
-        <div className="privacy-setting"><span><b>Appearance</b><small>Dream Chat Aurora theme</small></span><strong className="theme-badge">Dark</strong></div>
+        <label className="privacy-toggle"><span><b>Appearance</b><small>Choose the appearance for this device</small></span><select value={theme} onChange={(event) => onThemeChange(event.target.value)} aria-label="Appearance"><option value="dark">Dark</option><option value="light">Light</option></select></label>
         <label className="privacy-toggle"><span><b>Notifications</b><small>Keep message notifications enabled</small></span><input type="checkbox" checked={settings.notifications} onChange={(event) => saveSetting('notifications', event.target.checked)} /></label>
         <button type="button" className="danger-outline-button" onClick={() => setShowDeleteConfirmation(true)}>Delete account forever</button>
         <button className="logout-button" onClick={onLogout}><LogOut size={16} /> Sign out</button>
@@ -1520,7 +1580,37 @@ function ProfileModal({ user, onClose, onSave, onUpdateSettings, onLogout, onDel
 }
 
 function Modal({ title, onClose, children }) {
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal-card" role="dialog" aria-modal="true" aria-label={title}><header><h2>{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={19} /></button></header>{children}</section></div>;
+  const dialogRef = useRef(null);
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    const dialog = dialogRef.current;
+    const focusable = () => dialog?.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])') || [];
+    focusable()[0]?.focus();
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const buttons = focusable();
+      if (!buttons.length) return;
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [onClose]);
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section ref={dialogRef} className="modal-card" role="dialog" aria-modal="true" aria-label={title}><header><h2>{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={19} /></button></header>{children}</section></div>;
 }
 
 function formatTime(value) {
@@ -1567,6 +1657,21 @@ function formatSize(bytes = 0) {
 }
 
 function Root() {
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('dream-chat-theme');
+      document.documentElement.dataset.theme = saved === 'light' || saved === 'dark'
+        ? saved
+        : 'light';
+      document.querySelector('meta[name="theme-color"]')?.setAttribute(
+        'content',
+        document.documentElement.dataset.theme === 'dark' ? '#0C1210' : '#FFFFFF',
+      );
+    } catch (error) {
+      console.warn('Theme preference could not be loaded:', error);
+      document.documentElement.dataset.theme = 'light';
+    }
+  }, []);
   return <BrowserRouter><NetworkStatus /><UpdateChecker /><Routes><Route path="/login" element={<LoginPage />} /><Route path="/setup" element={<SetupPage />} /><Route path="*" element={<AppShell />} /></Routes></BrowserRouter>;
 }
 
