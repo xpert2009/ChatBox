@@ -1,16 +1,15 @@
 # Dream Chat
 
-Dream Chat is a responsive messaging app built with React, Vite, Tailwind CSS, Express, MongoDB, Firebase Google sign-in, Socket.IO, Cloudinary, and browser WebRTC.
+Dream Chat is a responsive messaging app built with React, Vite, Tailwind CSS, Express, MongoDB, Firebase Google sign-in, Socket.IO, and Cloudinary.
 
 ## What works
 
-- Google sign-in exchanged for a signed API session; first-time users choose a unique username.
-- User search, profile editing, private conversations, text and file messages, replies, delete-for-me/delete-for-everyone, unread counts, and read receipts.
+- Google sign-in exchanged for a signed API session; users receive a unique username they can change.
+- User search, profile editing, private conversations, text and file messages, replies, unread counts, and read receipts. Individual messages cannot be deleted; account deletion removes the user's messages.
 - Live message delivery, typing indicators, and online presence through authenticated Socket.IO connections.
-- Group creation and messaging, text statuses that expire after 24 hours, and responsive light/dark layouts.
-- Voice and video call signaling and media using WebRTC and the configured public STUN server.
+- Group creation and messaging, text and media statuses that expire after 24 hours, and a responsive dark interface.
 
-This is a working starter application, not a feature-complete WhatsApp replacement. Browser push notifications, call history, production TURN relays, full group administration, contact/camera sharing, status media/story playback, account deletion, and complete privacy/notification settings still need implementation. Calls may fail on restrictive networks without a TURN service. Cloud features cannot be tested until the environment variables below are supplied.
+This is a working starter application, not a feature-complete WhatsApp replacement. Voice/video calling, browser push notifications, full group administration, contact/camera sharing, automatic status progression, and complete privacy/notification settings are not implemented. Messages are stored by the server in MongoDB and uploaded media is stored by Cloudinary; neither messages nor media are end-to-end encrypted. Cloud features cannot be tested until the environment variables below are supplied.
 
 ## Requirements
 
@@ -38,9 +37,13 @@ This is a working starter application, not a feature-complete WhatsApp replaceme
    npm run dev
    ```
 
-5. Open the Vite URL (normally `http://localhost:5173`). Check `http://localhost:5000/api/health` to verify the API is listening.
+5. Open the Vite URL (normally `http://localhost:5173`). Check `/api/health` for API liveness and `/api/ready` for MongoDB readiness.
 
 For `FIREBASE_PRIVATE_KEY`, preserve the service account key's newline escapes (`\n`) in the environment value. Never commit `.env` files.
+
+## Smoke test
+
+Run `npm --prefix server run smoke` from the project root to exercise the API liveness/readiness endpoints, reject an oversized upload, and verify an unauthenticated protected route. The test uses mocked readiness and upload authentication, and does not require MongoDB, Firebase, or Cloudinary credentials.
 
 ## Deployment notes
 
@@ -48,9 +51,10 @@ For `FIREBASE_PRIVATE_KEY`, preserve the service account key's newline escapes (
 - Set `CLIENT_URL` to the deployed client origin and `VITE_API_URL` to the server origin.
 - Set every required server/client variable in the hosting provider's secret/environment settings; do not put server secrets in Vite variables.
 - Add the deployed client domain to Firebase Authorized domains.
-- Use HTTPS for deployed sites. Configure a TURN service if calls must work across restrictive NATs/firewalls.
+- Use HTTPS for deployed sites.
+- Configure the platform health-check URL as `/api/health` (liveness); use `/api/ready` for database readiness monitoring.
 
 ## Project layout
 
 - `client/` — React app and responsive UI
-- `server/` — Express API, MongoDB models, authentication, and Socket.IO signaling
+- `server/` — Express API, MongoDB models, authentication, and Socket.IO messaging/presence
