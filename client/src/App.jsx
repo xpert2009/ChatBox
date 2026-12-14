@@ -690,7 +690,8 @@ function AppShell() {
     function handleSearchShortcut(event) {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
       event.preventDefault();
-      document.getElementById('user-search-input')?.focus();
+      if (window.matchMedia('(max-width: 767px)').matches) setActive(null);
+      window.requestAnimationFrame(() => document.getElementById('user-search-input')?.focus());
     }
     window.addEventListener('keydown', handleSearchShortcut);
     return () => window.removeEventListener('keydown', handleSearchShortcut);
@@ -983,7 +984,15 @@ function AppShell() {
     navigate('/login', { replace: true });
   }
 
-  if (booting) return <div className="boot-screen"><div className="spinner" /><span>Making a little space…</span></div>;
+  if (booting) return (
+    <div className="boot-screen" role="status">
+      <div className="boot-skeleton" aria-hidden="true">
+        <span className="skeleton-avatar" />
+        <div><i /><i /><i /></div>
+      </div>
+      <span>Making a little space…</span>
+    </div>
+  );
   if (!user) return <LoginPage />;
 
   return (
@@ -1133,7 +1142,7 @@ function AppShell() {
                   <span><b>{activePerson?.name || activePerson?.username}</b><small>{activePerson?.members?.length || 0} members</small></span>
                 </div>
               )}
-              <button type="button" className="icon-button profile-panel-toggle" aria-label={profilePanelOpen ? 'Hide conversation details' : 'Show conversation details'} aria-expanded={profilePanelOpen} onClick={() => setProfilePanelOpen((open) => !open)}><Info size={20} /></button>
+              <button type="button" className="icon-button profile-panel-toggle" aria-label={profilePanelOpen ? 'Hide conversation details' : 'Show conversation details'} aria-controls="conversation-details-panel" aria-expanded={profilePanelOpen} onClick={() => setProfilePanelOpen((open) => !open)}><Info size={20} /></button>
             </header>
             <div className="message-scroll" ref={scrollRef} onScroll={handleMessageScroll}>
               <div className="conversation-intro">
@@ -1205,7 +1214,7 @@ function AppShell() {
                 <button type="button" title="Add emoji" aria-label="Add emoji" className="icon-button emoji-button" onClick={() => document.getElementById('emoji-picker')?.classList.toggle('visible')}><Smile size={19} /></button>
                 <div className="composer-input"><input value={text} onChange={(event) => onTyping(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder="Type a message..." aria-label="Message" maxLength={10000} /><div id="emoji-picker" className="emoji-panel"><Suspense fallback={<div className="emoji-loading">Loading emoji…</div>}><EmojiPicker onEmojiClick={chooseEmoji} height={350} width={300} /></Suspense></div></div>
                 {!text.trim() && <label className="icon-button attach-button" aria-label="Attach a file"><Paperclip size={19} /><input type="file" accept="image/*,video/*,audio/*,application/pdf" onChange={(event) => { uploadFile(event.target.files?.[0]); event.target.value = ''; }} /></label>}
-                <button type="submit" className="send-button" aria-label="Send message" disabled={busy || !text.trim()}>{text.trim() ? 'Send' : <Send size={18} />}</button>
+                <button type="submit" className="send-button" aria-label="Send message" disabled={busy || !text.trim()}><Send size={18} /></button>
               </div>
               <div className="composer-hint">Press <kbd>Enter</kbd> to send <span>·</span> Keep it kind.</div>
             </form>
@@ -1233,7 +1242,7 @@ function AppShell() {
 function ConversationProfilePanel({ person, isGroup, open, members, sharedImages, onClose, onPreview }) {
   const presence = getPresenceText(person);
   return (
-    <aside className={`conversation-details ${open ? 'open' : ''}`} aria-label="Conversation details" aria-hidden={!open} inert={!open}>
+    <aside id="conversation-details-panel" className={`conversation-details ${open ? 'open' : ''}`} aria-label="Conversation details" aria-hidden={!open} inert={!open}>
       <header className="details-header">
         <b>{isGroup ? 'Group details' : 'Contact details'}</b>
         <button type="button" className="icon-button" aria-label="Close conversation details" onClick={onClose}><X size={19} /></button>
