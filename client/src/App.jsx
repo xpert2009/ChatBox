@@ -261,6 +261,15 @@ function Avatar({ person, size = 'normal', online = false }) {
   );
 }
 
+function LeafMark({ className = '' }) {
+  return (
+    <svg className={className} viewBox="0 0 40 40" aria-hidden="true">
+      <path d="M33.5 5.5C20.8 5.7 11 8.6 7.1 16.4c-2.7 5.3-.1 10.4 4.8 11.6 7.2 1.8 15.1-4.1 19.2-22.5Z" fill="currentColor" />
+      <path d="M7 34c5.1-8.5 11.8-14.9 21.7-21.1" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
+    </svg>
+  );
+}
+
 function MessageStatusMark({ status }) {
   const isRead = status === 'read';
   const isDelivered = status === 'delivered';
@@ -360,7 +369,7 @@ function LoginPage() {
         <div className="art-orbit"><MessageCircle size={54} strokeWidth={1.4} /></div>
       </div>
       <section className="login-card">
-        <div className="brand-mark"><MessageCircle size={20} fill="currentColor" /><span>Dream Chat</span></div>
+        <div className="brand-mark"><LeafMark /><span>DreamChat</span></div>
         <div className="login-copy">
           <span className="eyebrow">YOUR PEOPLE, CLOSER</span>
           <h1>Dream <em>Chat</em></h1>
@@ -436,6 +445,7 @@ function SetupPage() {
   return (
     <main className="setup-screen">
       <form className="setup-card" onSubmit={submit}>
+        <div className="setup-brand"><LeafMark /><span>DreamChat</span></div>
         <Avatar person={user} size="large" />
         <span className="eyebrow">ONE LAST THING</span>
         <h1>Set up Dream Chat.</h1>
@@ -1000,10 +1010,7 @@ function AppShell() {
       </header>
       <aside className="side-rail">
         <div className="rail-brand">
-          <svg viewBox="0 0 40 40" aria-hidden="true">
-            <path d="M33.5 5.5C20.8 5.7 11 8.6 7.1 16.4c-2.7 5.3-.1 10.4 4.8 11.6 7.2 1.8 15.1-4.1 19.2-22.5Z" fill="currentColor" />
-            <path d="M7 34c5.1-8.5 11.8-14.9 21.7-21.1" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
-          </svg>
+          <LeafMark />
           <span>DreamChat</span>
         </div>
         <div className="rail-actions" aria-label="Main navigation">
@@ -1233,7 +1240,7 @@ function AppShell() {
       {showNewGroup && <NewGroupModal onClose={() => setShowNewGroup(false)} onCreated={(group) => { setGroups((current) => [group, ...current]); openConversation(group, 'group'); setShowNewGroup(false); }} />}
       {viewingStatus && <StoryViewer status={viewingStatus} statuses={statuses} onViewed={(status) => { if (status.user?._id !== user._id) markStatusViewed(status._id, loadData); }} onClose={() => setViewingStatus(null)} />}
       {previewImage && <ImagePreviewModal message={previewImage} userId={user._id} onClose={() => setPreviewImage(null)} onReact={reactToMessage} />}
-      <Toaster position="top-right" toastOptions={{ duration: 3500 }} />
+      <Toaster position="top-right" toastOptions={{ duration: 3500, style: { background: 'var(--surface-raised)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '999px', boxShadow: 'var(--shadow-soft)' } }} />
       <nav className="mobile-nav">
         <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} onClick={() => { setSection('chats'); setActive(null); setMessages([]); }} />
         <RailButton icon={<Search />} label="Explore" active={Boolean(query)} onClick={() => {
