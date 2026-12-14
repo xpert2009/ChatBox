@@ -4,6 +4,7 @@ import rateLimit from 'express-rate-limit';
 import { Group, Media, User, Message } from '../models/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { serializeVisibleUser } from '../utils/privacy.js';
+import { refreshUserPresence } from '../socket/index.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -141,7 +142,9 @@ router.put('/privacy', async (req, res, next) => {
       if (req.body[field] !== undefined) req.user.privacy[field] = req.body[field];
     }
     await req.user.save();
-    req.app.get('io').to(`user:${req.user.id}`).emit('account_updated', req.user.toObject());
+    const io = req.app.get('io');
+    io.to(`user:${req.user.id}`).emit('account_updated', req.user.toObject());
+    await refreshUserPresence(io, req.user.id);
     res.json({ user: req.user });
   } catch (error) {
     next(error);
@@ -156,7 +159,12 @@ router.post('/block/:id', async (req, res, next) => {
     if (!await User.exists({ _id: req.params.id })) return res.status(404).json({ error: 'User not found.' });
     req.user.blockedUsers.addToSet(req.params.id);
     await req.user.save();
-    req.app.get('io').to(`user:${req.user.id}`).emit('account_updated', req.user.toObject());
+    const io = req.app.get('io');
+    io.to(`user:${req.user.id}`).emit('account_updated', req.user.toObject());
+    await Promise.all([
+      refreshUserPresence(io, req.user.id),
+      refreshUserPresence(io, req.params.id),
+    ]);
     res.json({ success: true });
   } catch (error) {
     next(error);
@@ -168,7 +176,12 @@ router.delete('/block/:id', async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid user id.' });
     req.user.blockedUsers.pull(req.params.id);
     await req.user.save();
-    req.app.get('io').to(`user:${req.user.id}`).emit('account_updated', req.user.toObject());
+    const io = req.app.get('io');
+    io.to(`user:${req.user.id}`).emit('account_updated', req.user.toObject());
+    await Promise.all([
+      refreshUserPresence(io, req.user.id),
+      refreshUserPresence(io, req.params.id),
+    ]);
     res.json({ success: true });
   } catch (error) {
     next(error);

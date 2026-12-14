@@ -28,6 +28,7 @@ const userSchema = new Schema({
   photoURL: { type: String, default: '' },
   photoMedia: { type: Schema.Types.ObjectId, ref: 'Media', default: null },
   hasCustomPhoto: { type: Boolean, default: false },
+  deletionPending: { type: Boolean, default: false },
   username: { type: String, unique: true, required: true, lowercase: true, trim: true },
   bio: { type: String, default: 'Hey! I am using Dream Chat', maxlength: 100 },
   isOnline: { type: Boolean, default: false },
@@ -94,6 +95,7 @@ const groupSchema = new Schema({
   createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   onlyAdminCanMessage: { type: Boolean, default: false },
 }, { timestamps: true });
+groupSchema.index({ members: 1 });
 
 const statusSchema = new Schema({
   user: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
