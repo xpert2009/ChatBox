@@ -36,7 +36,8 @@ echo.
 echo ========================================
 echo  SETUP COMPLETE!
 echo  Fill in client\.env and server\.env,
-echo  then double-click start.bat.
+echo  then run start.bat. It opens separate
+echo  windows for the API and client.
 echo ========================================
 pause
 exit /b 0

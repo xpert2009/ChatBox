@@ -1,0 +1,14 @@
+{
+  "name": "chatbox-two-account-qa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "npm --prefix server test",
+    "lint": "npm --prefix server run lint && npm --prefix client run lint",
+    "build": "npm --prefix client run build",
+    "test:two-account": "playwright test tests/two-account-access.spec.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
+  }
+}
