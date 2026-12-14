@@ -27,6 +27,15 @@ router.post('/google', async (req, res, next) => {
       return res.status(401).json({ error: 'Google account did not provide a name and email.' });
     }
     let user = await User.findOne({ googleId: decoded.uid });
+    if (user?.deletionPending) {
+      const { token } = await createSessionToken(user.id);
+      return res.json({
+        token,
+        isNewUser: false,
+        needsUsername: false,
+        user: user.toObject(),
+      });
+    }
     let isNewUser = false;
     if (!user) {
       isNewUser = true;
@@ -77,6 +86,11 @@ router.get('/me', requireAuth, async (req, res, next) => {
 
 router.post('/logout', requireAuth, async (req, res, next) => {
   try {
+    if (req.user.deletionPending) {
+      return res.status(409).json({
+        error: 'Account deletion is incomplete. Retry cleanup before signing out.',
+      });
+    }
     req.session.revokedAt = new Date();
     await req.session.save();
     req.app.get('io').in(`session:${req.session.id}`).disconnectSockets(true);
@@ -89,16 +103,21 @@ router.post('/logout', requireAuth, async (req, res, next) => {
 router.delete('/delete-account', requireAuth, async (req, res, next) => {
   try {
     const idToken = req.body?.idToken;
-    if (typeof idToken !== 'string' || !idToken) {
-      return res.status(400).json({ error: 'A Firebase ID token is required.' });
-    }
-    const decoded = await getFirebaseAuth().verifyIdToken(idToken);
-    if (decoded.uid !== req.user.googleId) {
-      return res.status(403).json({ error: 'The authenticated account does not match.' });
+    if (!req.user.deletionPending) {
+      if (typeof idToken !== 'string' || !idToken) {
+        return res.status(400).json({ error: 'A Firebase ID token is required.' });
+      }
+      const decoded = await getFirebaseAuth().verifyIdToken(idToken);
+      if (decoded.uid !== req.user.googleId) {
+        return res.status(403).json({ error: 'The authenticated account does not match.' });
+      }
     }
 
     const userId = req.user.id;
     const googleId = req.user.googleId;
+    req.user.deletionPending = true;
+    await req.user.save();
+
     const deleted = {
       messages: 0,
       groupMessages: 0,
@@ -120,20 +139,32 @@ router.delete('/delete-account', requireAuth, async (req, res, next) => {
       });
       for (const file of media) {
         try {
-          await cloudinary.uploader.destroy(file.publicId, {
+          const result = await cloudinary.uploader.destroy(file.publicId, {
             resource_type: file.resourceType || 'image',
             invalidate: true,
           });
-          deleted.cloudinaryFiles++;
+          if (result?.result !== 'not found') deleted.cloudinaryFiles++;
         } catch (error) {
-          errors.push(`Cloudinary ${file.publicId}: ${error.message}`);
+          if (error.http_code !== 404 && error.error?.http_code !== 404) {
+            errors.push(`Cloudinary ${file.publicId}: ${error.message}`);
+          }
         }
       }
     } else {
       errors.push('Cloudinary credentials are not configured.');
     }
 
-    await Promise.all([
+    if (errors.length) {
+      console.error(`Partial account deletion for user ${userId}:`, errors.join('; '));
+      return res.status(207).json({
+        success: false,
+        deletionPending: true,
+        deleted,
+        error: 'Account deletion is incomplete. Cleanup failed; please retry.',
+      });
+    }
+
+    const cleanupResults = await Promise.allSettled([
       Message.deleteMany({
         $or: [{ sender: userId }, { receiver: userId }],
       }).then((result) => { deleted.messages = result.deletedCount; }),
@@ -144,29 +175,59 @@ router.delete('/delete-account', requireAuth, async (req, res, next) => {
       Media.deleteMany({ owner: userId }).then((result) => { deleted.mediaDocuments = result.deletedCount; }),
       Notification.deleteMany({ $or: [{ recipient: userId }, { actor: userId }] })
         .then((result) => { deleted.notifications = result.deletedCount; }),
-      Session.deleteMany({ user: userId }).then((result) => { deleted.sessions = result.deletedCount; }),
       Group.updateMany(
         { $or: [{ members: userId }, { admins: userId }] },
         { $pull: { members: userId, admins: userId } },
       ),
     ]);
-
-    try {
-      await getFirebaseAuth().deleteUser(googleId);
-      deleted.firebase = true;
-    } catch (error) {
-      errors.push(`Firebase: ${error.message}`);
-    }
-
-    await User.deleteOne({ _id: userId });
+    cleanupResults.forEach((result, index) => {
+      if (result.status === 'rejected') errors.push(`Local cleanup ${index + 1}: ${result.reason.message}`);
+    });
 
     if (errors.length) {
       console.error(`Partial account deletion for user ${userId}:`, errors.join('; '));
       return res.status(207).json({
         success: false,
+        deletionPending: true,
         deleted,
-        error: 'Account deletion completed with some cleanup errors.',
+        error: 'Account deletion is incomplete. Cleanup failed; please retry.',
       });
+    }
+
+    try {
+      await getFirebaseAuth().deleteUser(googleId);
+      deleted.firebase = true;
+    } catch (error) {
+      if (error.code !== 'auth/user-not-found') errors.push(`Firebase: ${error.message}`);
+      else deleted.firebase = true;
+    }
+
+    if (errors.length) {
+      console.error(`Partial account deletion for user ${userId}:`, errors.join('; '));
+      return res.status(207).json({
+        success: false,
+        deletionPending: true,
+        deleted,
+        error: 'Account deletion is incomplete. Cleanup failed; please retry.',
+      });
+    }
+
+    try {
+      await User.deleteOne({ _id: userId });
+    } catch (error) {
+      console.error(`Final account record deletion failed for user ${userId}:`, error.message);
+      return res.status(207).json({
+        success: false,
+        deletionPending: true,
+        deleted,
+        error: 'Account deletion is incomplete. Cleanup failed; please retry.',
+      });
+    }
+    req.app.get('io').in(`user:${userId}`).disconnectSockets(true);
+    try {
+      deleted.sessions = (await Session.deleteMany({ user: userId })).deletedCount;
+    } catch (error) {
+      console.error(`Session cleanup deferred for deleted user ${userId}:`, error.message);
     }
 
     console.info(`Account deleted for user ${userId}:`, deleted);

@@ -456,7 +456,7 @@ function AppShell() {
   const user = useAuthStore((state) => state.user);
   const setUser = useAuthStore((state) => state.setUser);
   const clearUser = useAuthStore((state) => state.clearUser);
-  const [booting, setBooting] = useState(true);
+  const [booting, setBooting] = useState(Boolean(auth));
   const [conversations, setConversations] = useState([]);
   const [groups, setGroups] = useState([]);
   const [statuses, setStatuses] = useState([]);
@@ -508,27 +508,38 @@ function AppShell() {
     setUser(updatedUser);
   }, [setUser]);
 
+  const fetchAppData = useCallback(async () => {
+    const [chatResponse, groupResponse, statusResponse] = await Promise.all([
+      api.get('/api/messages/conversations'),
+      api.get('/api/groups'),
+      api.get('/api/status'),
+    ]);
+    return {
+      conversations: chatResponse.data.conversations,
+      groups: groupResponse.data.groups,
+      statuses: statusResponse.data.statuses,
+    };
+  }, []);
+
+  const applyLoadedData = useCallback(({ conversations: loadedConversations, groups: loadedGroups, statuses: loadedStatuses }) => {
+    setConversations(loadedConversations);
+    setGroups(loadedGroups);
+    setStatuses(loadedStatuses);
+  }, []);
+
   const loadData = useCallback(async () => {
     try {
-      const [chatResponse, groupResponse, statusResponse] = await Promise.all([
-        api.get('/api/messages/conversations'),
-        api.get('/api/groups'),
-        api.get('/api/status'),
-      ]);
-      setConversations(chatResponse.data.conversations);
-      setGroups(groupResponse.data.groups);
-      setStatuses(statusResponse.data.statuses);
+      applyLoadedData(await fetchAppData());
     } catch (error) {
       toast.error(getErrorMessage(error));
     }
-  }, []);
+  }, [applyLoadedData, fetchAppData]);
 
   useEffect(() => {
     let activeEffect = true;
     if (!auth) {
       clearAuthToken();
       clearUser();
-      setBooting(false);
       return undefined;
     }
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -561,7 +572,12 @@ function AppShell() {
 
   useEffect(() => {
     if (!userId) return undefined;
-    loadData();
+    let activeEffect = true;
+    fetchAppData()
+      .then((data) => {
+        if (activeEffect) applyLoadedData(data);
+      })
+      .catch((error) => toast.error(getErrorMessage(error)));
     const socket = io(SOCKET_URL, { auth: { token: getAuthToken() } });
     socketRef.current = socket;
     socket.on('connect_error', (error) => toast.error(`Live updates unavailable: ${error.message}`));
@@ -621,10 +637,11 @@ function AppShell() {
       setConversations((current) => current.map((entry) => entry.user._id === userId ? { ...entry, user: { ...entry.user, isOnline: false, lastSeen } } : entry));
     });
     return () => {
+      activeEffect = false;
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [loadData, saveUser, userId]);
+  }, [applyLoadedData, fetchAppData, loadData, saveUser, userId]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = 'dark';
@@ -882,6 +899,10 @@ function AppShell() {
   }
 
   async function onLogout() {
+    if (user?.deletionPending) {
+      toast.error('Account deletion is incomplete. Retry cleanup before signing out.');
+      return;
+    }
     try {
       await api.post('/api/auth/logout');
     } catch {
@@ -897,8 +918,14 @@ function AppShell() {
   async function onDeleteAccount() {
     const firebaseUser = auth?.currentUser;
     if (!firebaseUser) throw new Error('Firebase session is unavailable.');
-    const idToken = await firebaseUser.getIdToken();
-    await api.delete('/api/auth/delete-account', { data: { idToken } });
+    const idToken = user?.deletionPending ? null : await firebaseUser.getIdToken();
+    const { data } = await api.delete('/api/auth/delete-account', {
+      data: idToken ? { idToken } : {},
+    });
+    if (data?.success !== true) {
+      if (data?.deletionPending) setUser({ ...user, deletionPending: true });
+      throw new Error(data?.error || 'Account deletion was incomplete. Please retry.');
+    }
     clearAuthToken();
     await signOut(auth).catch(() => {});
     socketRef.current?.disconnect();
