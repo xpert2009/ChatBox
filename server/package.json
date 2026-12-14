@@ -7,7 +7,8 @@
     "dev": "nodemon server.js",
     "start": "node server.js",
     "lint": "node --check server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "smoke": "node scripts/smokeTest.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
@@ -24,7 +25,8 @@
     "socket.io": "^4.8.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.10"
+    "nodemon": "^3.1.10",
+    "socket.io-client": "^4.8.4"
   },
   "overrides": {
     "nodemon": {
