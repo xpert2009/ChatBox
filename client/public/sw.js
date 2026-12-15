@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dreamchat-v1';
+const CACHE_NAME = 'dreamchat-v2';
 const STATIC_ASSETS = ['/', '/index.html'];
 const STATIC_FILE_PATTERN = /\.(?:css|ico|js|png|svg|ttf|webp|woff2?)$/i;
 
