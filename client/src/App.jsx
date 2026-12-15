@@ -5,7 +5,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import {
   ArrowLeft, Check, CheckCheck, ChevronDown, CircleUserRound, Download, FileText, Info, LoaderCircle,
   Copy, Image, LogOut, MessageCircle, MoreHorizontal, Paperclip, Rocket,
-  Moon, Plus, Search, Send, Settings, Smile, Sun, UserPlus, UsersRound, X,
+  Plus, Search, Send, Settings, Smile, UserPlus, UsersRound, X,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
@@ -261,11 +261,10 @@ function Avatar({ person, size = 'normal', online = false }) {
   );
 }
 
-function LeafMark({ className = '' }) {
+function DMark({ className = '' }) {
   return (
     <svg className={className} viewBox="0 0 40 40" aria-hidden="true">
-      <path d="M33.5 5.5C20.8 5.7 11 8.6 7.1 16.4c-2.7 5.3-.1 10.4 4.8 11.6 7.2 1.8 15.1-4.1 19.2-22.5Z" fill="currentColor" />
-      <path d="M7 34c5.1-8.5 11.8-14.9 21.7-21.1" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
+      <path d="M5 4h13c11.4 0 18 6.1 18 16s-6.6 16-18 16H5V4Zm9 8v16h4c6.1 0 9-2.6 9-8s-2.9-8-9-8h-4Z" fill="currentColor" fillRule="evenodd" />
     </svg>
   );
 }
@@ -369,7 +368,7 @@ function LoginPage() {
         <div className="art-orbit"><MessageCircle size={54} strokeWidth={1.4} /></div>
       </div>
       <section className="login-card">
-        <div className="brand-mark"><LeafMark /><span>DreamChat</span></div>
+        <div className="brand-mark"><DMark /><span>DreamChat</span></div>
         <div className="login-copy">
           <span className="eyebrow">YOUR PEOPLE, CLOSER</span>
           <h1>Dream <em>Chat</em></h1>
@@ -445,7 +444,7 @@ function SetupPage() {
   return (
     <main className="setup-screen">
       <form className="setup-card" onSubmit={submit}>
-        <div className="setup-brand"><LeafMark /><span>DreamChat</span></div>
+        <div className="setup-brand"><DMark /><span>DreamChat</span></div>
         <Avatar person={user} size="large" />
         <span className="eyebrow">ONE LAST THING</span>
         <h1>Set up Dream Chat.</h1>
@@ -489,7 +488,7 @@ function AppShell() {
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [profilePanelOpen, setProfilePanelOpen] = useState(() => (
-    typeof window !== 'undefined' && window.matchMedia('(min-width: 1440px)').matches
+    typeof window !== 'undefined' && window.matchMedia('(min-width: 1200px)').matches
   ));
   const [viewingUser, setViewingUser] = useState(null);
   const [viewingUserLoading, setViewingUserLoading] = useState(false);
@@ -678,7 +677,7 @@ function AppShell() {
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute(
       'content',
-      theme === 'dark' ? '#0C1210' : '#FFFFFF',
+      theme === 'dark' ? '#0B1B3A' : '#EAF0F8',
     );
     try {
       localStorage.setItem('dream-chat-theme', theme);
@@ -851,7 +850,7 @@ function AppShell() {
     scrollAdjustmentRef.current = null;
     shouldStickToBottomRef.current = true;
     setActive({ ...person, id, type, user: person });
-    setProfilePanelOpen(window.matchMedia('(min-width: 1440px)').matches);
+    setProfilePanelOpen(window.matchMedia('(min-width: 1200px)').matches);
     setSection('chats');
     setQuery('');
     setResults([]);
@@ -998,51 +997,18 @@ function AppShell() {
 
   return (
     <div className={`app-screen ${active ? 'conversation-open' : ''} ${active && profilePanelOpen ? 'profile-panel-visible' : ''}`}>
-      <header className="app-topbar">
-        <form className="app-topbar-search" onSubmit={searchUsers}>
-          <Search size={18} aria-hidden="true" />
-          <input
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setResults([]);
-              setSearching(false);
-              setSearchSubmitted(false);
-              searchRequestRef.current += 1;
-            }}
-            placeholder="Search..."
-            aria-label="Search users by exact username"
-          />
-          {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); setResults([]); setSearching(false); setSearchSubmitted(false); searchRequestRef.current += 1; }}><X size={15} /></button>}
-          <kbd>Ctrl+K</kbd>
-        </form>
-        <div className="topbar-actions">
-          <button type="button" className="icon-button theme-toggle" aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
-            {theme === 'light' ? <Sun size={20} /> : <Moon size={20} />}
-          </button>
-          <button type="button" className="topbar-user" aria-label="Open profile and settings" onClick={() => setShowProfile(true)}>
-            <Avatar person={user} size="small" online />
-          </button>
-        </div>
-      </header>
       <aside className="side-rail">
         <div className="rail-brand">
-          <LeafMark />
+          <DMark />
           <span>DreamChat</span>
         </div>
         <div className="rail-actions" aria-label="Main navigation">
           <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} badge={unreadCount} onClick={() => setSection('chats')} />
           <RailButton icon={<CircleUserRound />} label="Status" active={section === 'status'} onClick={() => setSection('status')} />
           <RailButton icon={<UserPlus />} label="Groups" active={section === 'groups'} onClick={() => setSection('groups')} />
-          <RailButton icon={<Search />} label="Explore" active={Boolean(query)} onClick={() => {
-            setSection('chats');
-            setActive(null);
-            requestAnimationFrame(() => document.getElementById('user-search-input')?.focus());
-          }} />
           <RailButton icon={<Settings />} label="Settings" onClick={() => setShowProfile(true)} />
         </div>
         <div className="rail-bottom">
-          <div className="stay-connected-card"><b>Stay Connected</b><span>with DreamChat <span aria-hidden="true">❤️</span></span></div>
           <button className="rail-profile" aria-label="Open profile" onClick={() => setShowProfile(true)}>
             <Avatar person={user} size="small" online />
             <span><b>{user.name}</b><small>@{user.username}</small></span>
@@ -1149,10 +1115,6 @@ function AppShell() {
       </aside>
 
       <main className={`chat-panel ${active ? 'chat-active' : ''}`}>
-        <svg className="chat-leaf-illustration" viewBox="0 0 360 360" aria-hidden="true">
-          <path d="M312 26C182 20 83 63 58 157c-17 63 17 111 73 108 88-5 149-92 181-239Z" fill="currentColor" />
-          <path d="M84 300c44-82 104-143 198-205M190 201c-9-47-5-86 10-122m-74 176c-6-35-5-66 5-95m93-4c28-13 55-20 83-20" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="5" />
-        </svg>
         {!active ? (
           <div className="welcome-panel">
             <div className="welcome-illustration"><div className="welcome-orbit"><MessageCircle size={45} /></div><span className="sparkle sparkle-a">✳</span><span className="sparkle sparkle-b">✳</span></div>
@@ -1269,11 +1231,6 @@ function AppShell() {
       <Toaster position="top-right" toastOptions={{ duration: 3500, style: { background: 'var(--surface-raised)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '999px', boxShadow: 'var(--shadow-soft)' } }} />
       <nav className="mobile-nav">
         <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} onClick={() => { setSection('chats'); setActive(null); setMessages([]); }} />
-        <RailButton icon={<Search />} label="Explore" active={Boolean(query)} onClick={() => {
-          setSection('chats');
-          setActive(null);
-          requestAnimationFrame(() => document.getElementById('user-search-input')?.focus());
-        }} />
         <RailButton icon={<CircleUserRound />} label="Status" active={section === 'status'} onClick={() => { setSection('status'); setActive(null); setMessages([]); }} />
         <RailButton icon={<UserPlus />} label="Groups" active={section === 'groups'} onClick={() => { setSection('groups'); setActive(null); setMessages([]); }} />
         <RailButton icon={<Settings />} label="Settings" onClick={() => setShowProfile(true)} />
@@ -1821,7 +1778,7 @@ function Root() {
         : 'light';
       document.querySelector('meta[name="theme-color"]')?.setAttribute(
       'content',
-      document.documentElement.dataset.theme === 'dark' ? '#0C1210' : '#FFFFFF',
+      document.documentElement.dataset.theme === 'dark' ? '#0B1B3A' : '#EAF0F8',
       );
     } catch (error) {
       console.warn('Theme preference could not be loaded:', error);
