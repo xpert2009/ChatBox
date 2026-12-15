@@ -2853,3 +2853,145 @@ html, body { background: var(--app-background); color: var(--text-primary); }
   .message-wrap { animation: none; }
   .rail-button, .conversation-row, .status-row, .group-row, .google-button { transition: none; }
 }
+
+/* Unified polish for web, mobile, and the hosted Windows client */
+:root {
+  --shadow-card: 0 16px 42px rgba(11, 27, 58, .09);
+  --shadow-popover: 0 22px 60px rgba(11, 27, 58, .2);
+}
+
+:root[data-theme="dark"] {
+  --shadow-card: 0 16px 42px rgba(0, 0, 0, .28);
+  --shadow-popover: 0 22px 60px rgba(0, 0, 0, .5);
+}
+
+html, body {
+  background: var(--app-background);
+  color: var(--text-primary);
+}
+
+.app-screen {
+  border-color: color-mix(in srgb, var(--surface) 78%, var(--border));
+  box-shadow: var(--shadow-card);
+}
+
+.side-rail {
+  background: var(--navy);
+  color: #AEB9D1;
+}
+
+.rail-brand { color: #5C91FF; }
+.rail-brand span { color: #F1F5FC; }
+.rail-button { transition: background 150ms ease, color 150ms ease, transform 150ms ease; }
+.rail-button.active { background: #1B3A7A; color: #fff; }
+.rail-button:focus-visible, .icon-button:focus-visible, .conversation-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.inbox-panel, .chat-panel, .conversation-details { background: var(--surface); }
+.inbox-header, .chat-header, .composer { border-color: var(--border); }
+.inbox-title-row h1 { font-size: 24px; letter-spacing: -.035em; }
+.search-box, .composer-row {
+  border-color: var(--border);
+  box-shadow: 0 2px 10px rgba(11, 27, 58, .035);
+}
+.search-box:focus-within, .composer-row:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 54%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.conversation-filters button.active {
+  background: var(--navy);
+  color: #fff;
+}
+:root[data-theme="dark"] .conversation-filters button.active { background: #1B3A7A; }
+.conversation-row.selected {
+  border-color: color-mix(in srgb, var(--accent) 20%, var(--border));
+  background: var(--accent-soft);
+}
+.conversation-profile-name { font-size: 14px; }
+.conversation-open small { font-size: 12px; }
+.unread-badge, .rail-button > i { background: var(--accent); color: #fff; }
+
+.status-ring, .status-row .status-ring {
+  background: linear-gradient(135deg, #1D63F0, #8AB2FF);
+}
+.status-mini .status-ring { background: var(--border); }
+.status-create, .status-page > section, .group-row {
+  border-color: var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-card);
+}
+.status-create textarea, .input-label input, .input-label textarea, .input-label select, .username-input, .privacy-setting select {
+  border-radius: 12px;
+}
+
+.chat-header { min-height: 76px; }
+.message-scroll { background: var(--surface); }
+.message-bubble.incoming {
+  border-color: var(--border);
+  background: var(--received-bubble);
+  box-shadow: 0 2px 8px rgba(11, 27, 58, .035);
+}
+.message-bubble.outgoing { background: var(--sent-bubble); color: #fff; }
+.message-bubble.outgoing .message-meta { color: #D2DCF0; }
+.message-bubble.outgoing .message-meta .read-check { color: #8FB8FF; }
+.message-image, .message-video, .image-preview-trigger { border-radius: 16px; }
+.composer-row { background: var(--surface); }
+.send-button { background: var(--accent); color: #fff; }
+.send-button:hover:not(:disabled) { background: var(--accent-hover); }
+.send-button:disabled { background: var(--surface-raised); color: var(--text-muted); }
+
+.login-screen, .setup-screen { background: var(--app-background); }
+.login-card, .setup-card {
+  border-color: var(--border);
+  border-radius: 22px;
+  box-shadow: var(--shadow-card);
+}
+.login-card { padding: clamp(30px, 4vw, 46px); }
+.login-copy h1, .setup-card h1 { color: var(--text-primary); }
+.login-copy h1 em, .brand-mark, .setup-brand { color: var(--accent); }
+.google-button, .primary-button, .status-create-actions > button, .section-heading-row > button {
+  min-height: 46px;
+  border-radius: 12px;
+}
+.primary-button, .status-create-actions > button, .section-heading-row > button {
+  background: var(--accent);
+  color: #fff;
+}
+.primary-button:hover:not(:disabled), .status-create-actions > button:hover:not(:disabled), .section-heading-row > button:hover {
+  background: var(--accent-hover);
+}
+.modal-card, .image-preview-dialog {
+  border-color: var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+}
+.profile-tabs button.active { background: var(--accent-soft); color: var(--accent-text); }
+.details-media-grid button { border-radius: 10px; }
+.mobile-nav { background: var(--navy); }
+.mobile-nav .rail-button { min-height: 52px; color: #AEB9D1; }
+.mobile-nav .rail-button.active { background: #1B3A7A; color: #fff; }
+
+:root[data-theme="dark"] .side-rail,
+:root[data-theme="dark"] .mobile-nav { background: #081631; }
+:root[data-theme="dark"] .message-bubble.incoming { background: var(--received-bubble); color: var(--text-primary); }
+:root[data-theme="dark"] .message-bubble.outgoing { background: var(--sent-bubble); color: #fff; }
+:root[data-theme="dark"] .conversation-row.selected {
+  border-color: #34518B;
+  background: #1B3A7A;
+}
+
+@media (max-width: 767px) {
+  .login-card {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .message-bubble { max-width: min(84%, 520px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-button { transition: none; }
+}
