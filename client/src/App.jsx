@@ -261,10 +261,11 @@ function Avatar({ person, size = 'normal', online = false }) {
   );
 }
 
-function DMark({ className = '' }) {
+function LeafMark({ className = '' }) {
   return (
     <svg className={className} viewBox="0 0 40 40" aria-hidden="true">
-      <path d="M5 4h13c11.4 0 18 6.1 18 16s-6.6 16-18 16H5V4Zm9 8v16h4c6.1 0 9-2.6 9-8s-2.9-8-9-8h-4Z" fill="currentColor" fillRule="evenodd" />
+      <path d="M33.5 5.5C20.8 5.7 11 8.6 7.1 16.4c-2.7 5.3-.1 10.4 4.8 11.6 7.2 1.8 15.1-4.1 19.2-22.5Z" fill="currentColor" />
+      <path d="M7 34c5.1-8.5 11.8-14.9 21.7-21.1" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
     </svg>
   );
 }
@@ -368,7 +369,7 @@ function LoginPage() {
         <div className="art-orbit"><MessageCircle size={54} strokeWidth={1.4} /></div>
       </div>
       <section className="login-card">
-        <div className="brand-mark"><DMark /><span>DreamChat</span></div>
+        <div className="brand-mark"><LeafMark /><span>DreamChat</span></div>
         <div className="login-copy">
           <span className="eyebrow">YOUR PEOPLE, CLOSER</span>
           <h1>Dream <em>Chat</em></h1>
@@ -444,7 +445,7 @@ function SetupPage() {
   return (
     <main className="setup-screen">
       <form className="setup-card" onSubmit={submit}>
-        <div className="setup-brand"><DMark /><span>DreamChat</span></div>
+        <div className="setup-brand"><LeafMark /><span>DreamChat</span></div>
         <Avatar person={user} size="large" />
         <span className="eyebrow">ONE LAST THING</span>
         <h1>Set up Dream Chat.</h1>
@@ -677,7 +678,7 @@ function AppShell() {
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute(
       'content',
-      theme === 'dark' ? '#0B1B3A' : '#EAF0F8',
+      theme === 'dark' ? '#0C1210' : '#FFFFFF',
     );
     try {
       localStorage.setItem('dream-chat-theme', theme);
@@ -999,7 +1000,7 @@ function AppShell() {
     <div className={`app-screen ${active ? 'conversation-open' : ''} ${active && profilePanelOpen ? 'profile-panel-visible' : ''}`}>
       <aside className="side-rail">
         <div className="rail-brand">
-          <DMark />
+          <LeafMark />
           <span>DreamChat</span>
         </div>
         <div className="rail-actions" aria-label="Main navigation">
@@ -1778,7 +1779,7 @@ function Root() {
         : 'light';
       document.querySelector('meta[name="theme-color"]')?.setAttribute(
       'content',
-      document.documentElement.dataset.theme === 'dark' ? '#0B1B3A' : '#EAF0F8',
+      document.documentElement.dataset.theme === 'dark' ? '#0C1210' : '#FFFFFF',
       );
     } catch (error) {
       console.warn('Theme preference could not be loaded:', error);

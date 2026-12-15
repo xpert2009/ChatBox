@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --color-accent: #1D63F0;
-  --color-dark: #0B1B3A;
+  --color-accent: #1FB35A;
+  --color-dark: #17211B;
 }
 
 :root {
@@ -20,70 +20,67 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-7: 32px;
-  --radius-control: 12px;
+  --radius-control: 10px;
   --radius-panel: 20px;
   --radius-card: 16px;
   --radius-pill: 999px;
-  --radius-bubble: 20px;
+  --radius-bubble: 18px;
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --motion-fast: 150ms;
   --z-nav: 10;
   --z-dialog: 50;
   --z-toast: 100;
-  --accent: #1D63F0;
-  --accent-hover: #1555D5;
-  --accent-text: #1D63F0;
-  --accent-soft: #E3EDFD;
-  --navy: #0B1B3A;
-  --navy-hover: #12264F;
-  --navy-active: #1B3A7A;
+  --accent: #1FB35A;
+  --accent-hover: #17A04F;
+  --accent-text: #117A3B;
+  --accent-soft: #E6F6EC;
   --like: #E5484D;
-  --sent-bubble: #12285A;
+  --sent-bubble: #DDF3E4;
   --danger: #D92D3A;
   --success: #22C55E;
-  --shadow-soft: 0 10px 32px rgba(11, 27, 58, .12);
-  --shadow-popover: 0 18px 48px rgba(11, 27, 58, .2);
+  --shadow-soft: 0 4px 20px rgba(23, 33, 27, .06);
+  --shadow-popover: 0 8px 28px rgba(23, 33, 27, .12);
 }
 
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --app-background: #EAF0F8;
+  --app-background: #F7F9F8;
   --surface: #FFFFFF;
-  --surface-soft: #F7F9FC;
-  --surface-raised: #F0F3F8;
-  --surface-hover: #F2F5FA;
-  --text-primary: #0F1A2E;
-  --text-secondary: #6B778C;
-  --text-muted: #59667C;
-  --border: #E6EAF1;
-  --received-bubble: #EEF0F4;
-  --avatar-fallback: #E8EDF5;
-  --backdrop: rgba(8, 20, 42, .48);
-  --shadow-card: 0 10px 32px rgba(11, 27, 58, .1);
+  --surface-soft: #F7F9F8;
+  --surface-raised: #F2F6F3;
+  --surface-hover: #F1F7F3;
+  --text-primary: #17211B;
+  --text-secondary: #6B7A72;
+  --text-muted: #58675F;
+  --border: #E6ECE8;
+  --received-bubble: #FFFFFF;
+  --avatar-fallback: #EAF0EC;
+  --backdrop: rgba(23, 33, 27, .48);
+  --shadow-card: var(--shadow-soft);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --app-background: #071329;
-  --surface: #0D1D3B;
-  --surface-soft: #0A1831;
-  --surface-raised: #12264F;
-  --surface-hover: #172E59;
-  --text-primary: #F1F5FC;
-  --text-secondary: #AEB9D1;
-  --text-muted: #95A4C0;
-  --accent: #5C91FF;
-  --accent-hover: #7AA5FF;
-  --accent-text: #8AB2FF;
-  --accent-soft: #1B3A7A;
-  --border: #203455;
-  --received-bubble: #142441;
-  --sent-bubble: #12285A;
-  --avatar-fallback: #203455;
-  --success: #22C55E;
-  --backdrop: rgba(0, 0, 0, .72);
-  --shadow-card: 0 12px 36px rgba(0, 0, 0, .35);
+  --app-background: #0C1210;
+  --surface: #151D19;
+  --surface-soft: #101713;
+  --surface-raised: #202B24;
+  --surface-hover: #1D2A22;
+  --text-primary: #F3F7F4;
+  --text-secondary: #B2BFB6;
+  --text-muted: #95A69A;
+  --accent: #1FB35A;
+  --accent-hover: #17A04F;
+  --accent-text: #55D982;
+  --accent-soft: #1C3827;
+  --border: #2D3A32;
+  --received-bubble: #1B241E;
+  --sent-bubble: #1B402A;
+  --avatar-fallback: #26332B;
+  --success: #55D982;
+  --backdrop: rgba(0, 0, 0, .68);
+  --shadow-card: 0 4px 20px rgba(0, 0, 0, .22);
 }
 
 * { box-sizing: border-box; }
