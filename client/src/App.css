@@ -2995,3 +2995,80 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .rail-button { transition: none; }
 }
+
+/* Readable type scale across the web, mobile, and desktop clients */
+.app-screen, .login-screen, .setup-screen, .story-overlay, .modal-backdrop {
+  font-size: 15px;
+}
+
+.app-screen :where(*),
+.login-screen :where(*),
+.setup-screen :where(*),
+.story-overlay :where(*),
+.modal-backdrop :where(*) {
+  font-size: max(12px, 1em);
+}
+
+.inbox-title-row h1 { font-size: 28px; }
+.search-box input, .search-box input::placeholder { font-size: 15px; }
+.conversation-filters button { font-size: 14px; }
+.rail-button span { font-size: 12px; }
+.rail-button > svg { width: 24px; height: 24px; }
+.status-own b, .status-own small, .status-mini b, .status-mini small { font-size: 13px; }
+.conversation-profile-name { font-size: 16px; font-weight: 600; }
+.conversation-open small { font-size: 14px; }
+.conversation-line time { font-size: 12px; }
+.unread-badge { min-width: 20px; font-size: 12px; }
+.header-person b { font-size: 17px; }
+.header-person small { font-size: 13px; }
+.message-bubble p { font-size: 15.5px; }
+.message-meta { font-size: 12px; }
+.message-meta time { white-space: nowrap; }
+.composer-input input, .composer-input input::placeholder { font-size: 15px; }
+.details-header b { font-size: 16px; }
+.details-profile h2 { font-size: 20px; }
+.details-profile p, .details-profile small { font-size: 14px; }
+.details-section h3 { font-size: 15px; }
+.details-section-heading button { color: #1D63F0; font-size: 12px; }
+:root[data-theme="dark"] .details-section-heading button { color: #5B8DFF; }
+
+.conversation-open,
+.conversation-open:focus,
+.conversation-open:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.conversation-open:focus-visible {
+  outline: 2px solid #1D63F0;
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+.conversation-row:focus-visible,
+.conversation-profile-name:focus-visible {
+  outline: 2px solid #1D63F0;
+  outline-offset: 2px;
+}
+.welcome-panel .primary-button,
+.welcome-panel .primary-button:disabled {
+  background: #1D63F0;
+  color: #fff;
+  opacity: 1;
+}
+.welcome-panel .primary-button:hover:not(:disabled) { background: #1555D5; }
+
+@media (min-width: 901px) {
+  .mobile-back { display: none !important; }
+}
+
+@media (max-width: 900px) {
+  .mobile-back { display: inline-grid; }
+}
+
+@media (max-width: 767px) {
+  .inbox-title-row h1 { font-size: 26px; }
+  .conversation-profile-name { font-size: 15px; }
+  .conversation-open small { font-size: 13.5px; }
+  .message-bubble p { font-size: 15px; }
+  .message-bubble { max-width: min(84%, 520px); }
+  .app-screen { overflow-x: clip; }
+}
