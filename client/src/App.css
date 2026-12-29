@@ -2098,6 +2098,11 @@ html, body { background: var(--app-background); color: var(--text-primary); }
 .login-copy h1 { margin: 0 0 10px; color: var(--text-primary); font-size: 26px; font-weight: 720; letter-spacing: -.035em; }
 .login-copy h1 em { color: var(--accent-text); }
 .login-copy p { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }
+.brand-mark,
+.login-copy h1 em {
+  color: var(--text-primary);
+  text-shadow: none;
+}
 .google-button {
   min-height: 48px;
   border: 1px solid var(--border);
@@ -3675,4 +3680,11 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .list-load-state .spinner,
   .message-load-state .spinner { animation: none; }
+}
+
+.brand-mark,
+.login-copy h1 em,
+.setup-brand {
+  color: var(--text-primary);
+  text-shadow: none;
 }

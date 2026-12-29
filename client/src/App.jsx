@@ -409,7 +409,7 @@ function LoginPage() {
         <div className="art-orbit"><DMark /></div>
       </div>
       <section className="login-card">
-        <div className="brand-mark"><DMark /><span>DreamChat</span></div>
+        <div className="brand-mark"><DMark /><span>ChatBox</span></div>
         <div className="login-copy">
           <span className="eyebrow">PRIVATE MESSAGING</span>
           <h1>Dream <em>Chat</em></h1>
@@ -485,7 +485,7 @@ function SetupPage() {
   return (
     <main className="setup-screen">
       <form className="setup-card" onSubmit={submit}>
-        <div className="setup-brand"><DMark /><span>DreamChat</span></div>
+        <div className="setup-brand"><DMark /><span>ChatBox</span></div>
         <Avatar person={user} size="large" />
         <span className="eyebrow">PROFILE SETUP</span>
         <h1>Set up your profile</h1>
@@ -1265,7 +1265,7 @@ function AppShell() {
       <div className="boot-logo" aria-hidden="true">
         <DMark />
       </div>
-      <div className="boot-name">DreamChat</div>
+      <div className="boot-name">ChatBox</div>
       <div className="boot-loader" aria-hidden="true"><i /><i /><i /></div>
       <span className="boot-caption">Making a little space…</span>
     </div>
@@ -1278,7 +1278,7 @@ function AppShell() {
       <aside className="side-rail">
         <div className="rail-brand">
           <DMark />
-          <span>DreamChat</span>
+          <span>ChatBox</span>
         </div>
         <div className="rail-actions" aria-label="Main navigation">
           <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} badge={unreadCount} onClick={() => setSection('chats')} />

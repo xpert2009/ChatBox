@@ -2,6 +2,38 @@
 
 Dream Chat is a responsive messaging app built with React, Vite, Tailwind CSS, Express, MongoDB, Firebase Google sign-in, Socket.IO, and Cloudinary.
 
+## Live Demo
+
+https://chatbox-frontend-xpert2009.vercel.app
+
+## Features
+
+- Real-time private and group messaging with Socket.IO
+- Firebase Google authentication and persistent sessions
+- Text, image, video, audio, and document sharing through Cloudinary
+- Replies, reactions, typing indicators, read receipts, and online presence
+- Group chats and 24-hour statuses
+- Authenticated call-history API and Calls tab
+- Privacy controls and account deletion
+- Firebase web push notifications
+- Installable PWA and offline banner
+- 52-server-test automated verification
+
+> Real WebRTC voice/video transport and a complete end-to-end calling UI are not implemented yet. The app currently records authenticated call start/end/reject events in call history.
+
+## Tech Stack
+
+- Frontend: React + Vite + Tailwind CSS
+- Backend: Node.js + Express + Socket.IO
+- Database: MongoDB
+- Authentication: Firebase Google sign-in
+- Storage: Cloudinary
+- Deployment: Vercel client + Render server
+
+## Setup
+
+Copy `client/.env.example` and `server/.env.example` as local templates. Configure the variables listed in those files in Vercel and your backend host. Never commit `.env` files or private credentials. Firebase Web Push and Vercel setup is documented in [docs/production-setup.md](./docs/production-setup.md).
+
 ## What works
 
 - Google sign-in exchanged for a signed API session; users receive a unique username they can change.
