@@ -8,6 +8,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import * as Sentry from '@sentry/node';
 import { connectDatabase } from './config/db.js';
 import { assignMissingUsernames } from './scripts/assignUsernames.js';
 import authRoutes from './routes/auth.js';
@@ -21,6 +22,14 @@ import callRoutes from './routes/calls.js';
 import { createHealthHandler, createReadinessHandler } from './routes/health.js';
 import { attachSocketServer } from './socket/index.js';
 import { UPLOAD_MAX_FILE_SIZE_MB } from './utils/uploadLimits.js';
+
+if (process.env.SENTRY_DSN) {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    environment: process.env.NODE_ENV || 'development',
+    sendDefaultPii: false,
+  });
+}
 
 function getAllowedOrigins() {
   const allowedOrigin = process.env.CLIENT_URL || 'http://localhost:5173';
@@ -97,6 +106,7 @@ export function createApp({
   app.use('/api/calls', callRoutes);
 
   app.use((req, res) => res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` }));
+  if (process.env.SENTRY_DSN) Sentry.setupExpressErrorHandler(app);
   app.use((error, _req, res, _next) => {
     if (error.name === 'ValidationError') {
       return res.status(400).json({ error: 'The submitted data is invalid.' });

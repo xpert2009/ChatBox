@@ -21,6 +21,7 @@
     "@firebase/app": "^0.16.7",
     "@firebase/auth": "^1.13.11",
     "@firebase/messaging": "^0.13.4",
+    "@sentry/react": "^11.29.0",
     "@tailwindcss/vite": "^4.1.13",
     "axios": "^1.11.0",
     "emoji-picker-react": "^4.12.2",

@@ -8,8 +8,9 @@ Dream Chat is a responsive messaging app built with React, Vite, Tailwind CSS, E
 - User search, profile editing, private conversations, text and file messages, replies, unread counts, and read receipts. Individual messages cannot be deleted; account deletion removes the user's messages.
 - Live message delivery, typing indicators, and online presence through authenticated Socket.IO connections.
 - Group creation and messaging, text and media statuses that expire after 24 hours, and a responsive dark interface.
+- Privacy controls, account deletion, authenticated call-history records, optional Firebase web push, and an installable PWA.
 
-This is a working starter application, not a feature-complete WhatsApp replacement. Voice/video calling, browser push notifications, full group administration, contact/camera sharing, automatic status progression, and complete privacy/notification settings are not implemented. Messages are stored by the server in MongoDB and uploaded media is stored by Cloudinary; neither messages nor media are end-to-end encrypted. Cloud features cannot be tested until the environment variables below are supplied.
+This is not a feature-complete WhatsApp replacement. Real-time voice/video call UI and WebRTC transport, full group administration, contact/camera sharing, and automatic status progression are not implemented. Call history records server call events only. Browser push needs a Firebase Web Push VAPID key and server Firebase Admin credentials. Messages are stored by the server in MongoDB and uploaded media is stored by Cloudinary; neither messages nor media are end-to-end encrypted.
 
 ## Requirements
 
@@ -53,6 +54,7 @@ Run `npm --prefix server run smoke` from the project root to exercise the API li
 - Add the deployed client domain to Firebase Authorized domains.
 - Use HTTPS for deployed sites.
 - Configure the platform health-check URL as `/api/health` (liveness); use `/api/ready` for database readiness monitoring.
+- Follow [production setup](./docs/production-setup.md) for Firebase Web Push, Vercel variables, and Sentry.
 
 ## Project layout
 
