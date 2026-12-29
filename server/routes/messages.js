@@ -11,6 +11,7 @@ import {
   getMessagePageSize,
 } from '../utils/messageCursor.js';
 import { MESSAGE_REACTION_EMOJIS, toggleMessageReaction } from '../utils/messageReactions.js';
+import { sendPushNotifications } from '../utils/pushNotifications.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -35,6 +36,22 @@ function messageFilterWithCursor(filter, cursor) {
 function compareNewest(first, second) {
   const timeDifference = new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime();
   return timeDifference || String(second._id).localeCompare(String(first._id));
+}
+
+async function getPrivateReadReceiptUserIds(messages) {
+  const readerIds = [...new Set(messages.flatMap((message) => (message.readBy || []).map(String)))];
+  if (!readerIds.length) return new Set();
+  const privateReaders = await User.find({
+    _id: { $in: readerIds },
+    'privacy.readReceipts': false,
+  }).select('_id');
+  return new Set(privateReaders.map((reader) => String(reader._id)));
+}
+
+function hidePrivateReadReceipts(message, privateReaderIds) {
+  if (Array.isArray(message.readBy)) {
+    message.readBy = message.readBy.filter((readerId) => !privateReaderIds.has(String(readerId)));
+  }
 }
 
 router.get('/conversations', async (req, res, next) => {
@@ -92,6 +109,7 @@ router.get('/conversations', async (req, res, next) => {
         .populate('sender', 'name username photoURL isOnline lastSeen privacy')
         .populate('receiver', 'name username photoURL isOnline lastSeen privacy'),
     ]);
+    const privateReaderIds = await getPrivateReadReceiptUserIds(messages);
     const usersById = new Map(users.map((peer) => [peer.id, peer]));
     const messagesById = new Map(messages.map((message) => [message.id, message]));
     const conversations = latest.flatMap((entry) => {
@@ -99,6 +117,12 @@ router.get('/conversations', async (req, res, next) => {
       const message = messagesById.get(String(entry.lastMessage._id));
       if (!peer || !message) return [];
       const lastMessage = message.toObject();
+      hidePrivateReadReceipts(lastMessage, privateReaderIds);
+      if (String(message.sender?._id) === String(req.user.id) &&
+          message.receiver?.privacy?.readReceipts === false &&
+          lastMessage.status === 'read') {
+        lastMessage.status = 'delivered';
+      }
       lastMessage.sender = serializeVisibleUser(message.sender, true);
       lastMessage.receiver = message.receiver ? serializeVisibleUser(message.receiver, true) : null;
       return [{
@@ -116,11 +140,17 @@ router.get('/conversations', async (req, res, next) => {
 router.get('/', async (req, res, next) => {
   try {
     const { userId, groupId, before } = req.query;
+    if (groupId && !mongoose.isValidObjectId(groupId)) {
+      return res.status(400).json({ error: 'Invalid group id.' });
+    }
+    if (userId && !mongoose.isValidObjectId(userId)) {
+      return res.status(400).json({ error: 'Invalid user id.' });
+    }
     const limit = getMessagePageSize(req.query.limit);
     const cursor = decodeMessageCursor(before);
     let messages;
 
-    if (groupId && mongoose.isValidObjectId(groupId)) {
+    if (groupId) {
       const group = await Group.findOne({ _id: groupId, members: req.user.id });
       if (!group) return res.status(404).json({ error: 'Group not found.' });
       const baseFilter = { group: groupId };
@@ -138,7 +168,7 @@ router.get('/', async (req, res, next) => {
           .populate('replyTo', 'content sender type'),
       ]);
       messages = [...legacyMessages, ...groupMessages].sort(compareNewest).slice(0, limit + 1);
-    } else if (userId && mongoose.isValidObjectId(userId)) {
+    } else if (userId) {
       if (req.user.blockedUsers.some((id) => id.equals(userId))) {
         return res.status(403).json({ error: 'This contact is blocked.' });
       }
@@ -153,6 +183,7 @@ router.get('/', async (req, res, next) => {
         .sort({ createdAt: -1, _id: -1 })
         .limit(limit + 1)
         .populate('sender', 'name username photoURL privacy')
+        .populate('receiver', 'privacy.readReceipts')
         .populate('replyTo', 'content sender type');
     } else {
       return res.status(400).json({ error: 'A valid userId or groupId is required.' });
@@ -161,8 +192,16 @@ router.get('/', async (req, res, next) => {
     const hasMore = messages.length > limit;
     const page = messages.slice(0, limit);
     const nextCursor = hasMore ? encodeMessageCursor(page[page.length - 1]) : null;
+    const privateReaderIds = await getPrivateReadReceiptUserIds(page);
     const visibleMessages = page.reverse().map((message) => {
       const result = message.toObject();
+      hidePrivateReadReceipts(result, privateReaderIds);
+      if (String(message.sender?._id) === String(req.user.id) &&
+          message.receiver?.privacy?.readReceipts === false &&
+          result.status === 'read') {
+        result.status = 'delivered';
+      }
+      if (message.receiver?._id) result.receiver = message.receiver._id;
       if (result.sender) result.sender = serializeVisibleUser(message.sender, true);
       return result;
     });
@@ -241,10 +280,22 @@ router.post('/', async (req, res, next) => {
         !Number.isFinite(Number(fileSize)) || Number(fileSize) < 0) {
       return res.status(400).json({ error: 'Attachment details are invalid.' });
     }
+    if (fileURL) {
+      let attachmentUrl;
+      try {
+        attachmentUrl = new URL(fileURL);
+      } catch {
+        return res.status(400).json({ error: 'Attachment URL must use HTTPS.' });
+      }
+      if (attachmentUrl.protocol !== 'https:') {
+        return res.status(400).json({ error: 'Attachment URL must use HTTPS.' });
+      }
+    }
 
     let receiver = null;
     let group = null;
     if (groupId) {
+      if (!mongoose.isValidObjectId(groupId)) return res.status(400).json({ error: 'Invalid group id.' });
       group = await Group.findOne({ _id: groupId, members: req.user.id });
       if (!group) return res.status(404).json({ error: 'Group not found.' });
       if (group.onlyAdminCanMessage && !group.admins.some((id) => id.equals(req.user.id))) {
@@ -329,6 +380,17 @@ router.post('/', async (req, res, next) => {
         type: group ? 'group_message' : 'message',
         deliveredAt: onlineRecipients.has(String(recipient)) ? new Date() : null,
       })));
+    }
+    const offlineRecipients = recipients.filter((recipientId) => !onlineRecipients.has(String(recipientId)));
+    if (offlineRecipients.length) {
+      void sendPushNotifications(offlineRecipients, {
+        title: group ? group.name : req.user.name,
+        body: 'You have a new message.',
+        data: {
+          type: group ? 'group_message' : 'message',
+          conversationId: String(group?._id || receiver.id),
+        },
+      }).catch((error) => console.error('Offline message push failed:', error.message));
     }
 
     const populated = await message.populate('sender', 'name username photoURL');

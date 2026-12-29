@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
-import { unlink } from 'node:fs/promises';
+import { open, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { v2 as cloudinary } from 'cloudinary';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { requireAuth } from '../middleware/auth.js';
 import { Media } from '../models/index.js';
 import { UPLOAD_MAX_FILE_SIZE_BYTES } from '../utils/uploadLimits.js';
+import { detectUploadMime } from '../utils/uploadFileType.js';
 
 export function createUploadRouter({
   authenticate = requireAuth,
@@ -85,11 +86,18 @@ async function uploadToCloudinary(file, userId, uploader, createMedia, hasCloudi
     throw error;
   }
 
-  const mime = file.mimetype;
-  const isAllowed = mime.startsWith('image/') || mime.startsWith('video/') ||
-    mime === 'application/pdf' || mime.startsWith('audio/');
-  if (!isAllowed) {
-    const error = new Error('Upload an image, video, audio file, or PDF.');
+  const fileHandle = await open(file.path, 'r');
+  let header;
+  try {
+    header = Buffer.alloc(32);
+    const { bytesRead } = await fileHandle.read(header, 0, header.length, 0);
+    header = header.subarray(0, bytesRead);
+  } finally {
+    await fileHandle.close();
+  }
+  const mime = detectUploadMime(header, file.mimetype);
+  if (!mime) {
+    const error = new Error('The file contents do not match a supported image, video, audio file, or PDF.');
     error.status = 415;
     throw error;
   }

@@ -1,0 +1,13 @@
+node_modules/
+client/node_modules/
+client/desktop/
+server/
+screenshots/
+tests/
+*_REPORT.md
+.env
+.env.*
+client/.env
+client/.env.*
+server/.env
+server/.env.*

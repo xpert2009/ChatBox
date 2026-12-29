@@ -3,6 +3,7 @@ import { v2 as cloudinary } from 'cloudinary';
 import { getFirebaseAuth } from '../config/firebase.js';
 import {
   Group,
+  CallHistory,
   GroupMessage,
   Media,
   Message,
@@ -125,6 +126,7 @@ router.delete('/delete-account', requireAuth, async (req, res, next) => {
       mediaDocuments: 0,
       cloudinaryFiles: 0,
       notifications: 0,
+      calls: 0,
       sessions: 0,
       firebase: false,
     };
@@ -175,6 +177,8 @@ router.delete('/delete-account', requireAuth, async (req, res, next) => {
       Media.deleteMany({ owner: userId }).then((result) => { deleted.mediaDocuments = result.deletedCount; }),
       Notification.deleteMany({ $or: [{ recipient: userId }, { actor: userId }] })
         .then((result) => { deleted.notifications = result.deletedCount; }),
+      CallHistory.deleteMany({ $or: [{ callerId: userId }, { receiverId: userId }] })
+        .then((result) => { deleted.calls = result.deletedCount; }),
       Group.updateMany(
         { $or: [{ members: userId }, { admins: userId }] },
         { $pull: { members: userId, admins: userId } },

@@ -54,6 +54,8 @@ function formWithFile(contents, type = 'image/png') {
   return form;
 }
 
+const validPngHeader = Buffer.from('89504e470d0a1a0a', 'hex');
+
 async function assertNoTemporaryFiles(directory) {
   assert.deepEqual(await readdir(directory), []);
 }
@@ -68,7 +70,7 @@ async function waitForNoTemporaryFiles(directory) {
 
 test('upload removes the temp file after success', async (t) => {
   const { directory, url } = await createUploadTestServer(t);
-  const response = await fetch(url, { method: 'POST', body: formWithFile('image') });
+  const response = await fetch(url, { method: 'POST', body: formWithFile(validPngHeader) });
 
   assert.equal(response.status, 201);
   assert.equal((await response.json()).mediaId, 'test-media-id');
@@ -79,7 +81,7 @@ test('upload removes the temp file after a Cloudinary error', async (t) => {
   const { directory, url } = await createUploadTestServer(t, {
     uploader: { upload: async () => { throw new Error('Cloudinary failure'); } },
   });
-  const response = await fetch(url, { method: 'POST', body: formWithFile('image') });
+  const response = await fetch(url, { method: 'POST', body: formWithFile(validPngHeader) });
 
   assert.equal(response.status, 500);
   await assertNoTemporaryFiles(directory);
@@ -88,6 +90,25 @@ test('upload removes the temp file after a Cloudinary error', async (t) => {
 test('upload removes the temp file after file-type rejection', async (t) => {
   const { directory, url } = await createUploadTestServer(t);
   const response = await fetch(url, { method: 'POST', body: formWithFile('data', 'application/octet-stream') });
+
+  assert.equal(response.status, 415);
+  await assertNoTemporaryFiles(directory);
+});
+
+test('upload rejects spoofed MIME types and removes the temp file', async (t) => {
+  const { directory, url } = await createUploadTestServer(t);
+  const response = await fetch(url, { method: 'POST', body: formWithFile('<svg/>', 'image/png') });
+
+  assert.equal(response.status, 415);
+  await assertNoTemporaryFiles(directory);
+});
+
+test('upload rejects active SVG content and removes the temp file', async (t) => {
+  const { directory, url } = await createUploadTestServer(t, { fileSizeLimitBytes: 1024 });
+  const response = await fetch(url, {
+    method: 'POST',
+    body: formWithFile('<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'image/svg+xml'),
+  });
 
   assert.equal(response.status, 415);
   await assertNoTemporaryFiles(directory);
@@ -105,7 +126,7 @@ test('upload removes the temp file when media persistence throws', async (t) => 
   const { directory, url } = await createUploadTestServer(t, {
     createMedia: async () => { throw new Error('Database failure'); },
   });
-  const response = await fetch(url, { method: 'POST', body: formWithFile('image') });
+  const response = await fetch(url, { method: 'POST', body: formWithFile(validPngHeader) });
 
   assert.equal(response.status, 500);
   await assertNoTemporaryFiles(directory);
@@ -127,7 +148,7 @@ test('upload removes the temp file when the client disconnects during Cloudinary
   const controller = new AbortController();
   const request = fetch(url, {
     method: 'POST',
-    body: formWithFile('image'),
+    body: formWithFile(validPngHeader),
     signal: controller.signal,
   });
   await uploadStarted;

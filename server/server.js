@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import cors from 'cors';
 import helmet from 'helmet';
+import compression from 'compression';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import * as Sentry from '@sentry/node';
 import { connectDatabase } from './config/db.js';
 import { assignMissingUsernames } from './scripts/assignUsernames.js';
 import authRoutes from './routes/auth.js';
@@ -16,9 +18,18 @@ import groupRoutes from './routes/groups.js';
 import statusRoutes from './routes/status.js';
 import uploadRoutes from './routes/upload.js';
 import notificationRoutes from './routes/notifications.js';
+import callRoutes from './routes/calls.js';
 import { createHealthHandler, createReadinessHandler } from './routes/health.js';
 import { attachSocketServer } from './socket/index.js';
 import { UPLOAD_MAX_FILE_SIZE_MB } from './utils/uploadLimits.js';
+
+if (process.env.SENTRY_DSN) {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    environment: process.env.NODE_ENV || 'development',
+    sendDefaultPii: false,
+  });
+}
 
 function getAllowedOrigins() {
   const allowedOrigin = process.env.CLIENT_URL || 'http://localhost:5173';
@@ -37,6 +48,13 @@ export function createApp({
   const allowedOrigins = getAllowedOrigins();
 
   app.use(helmet());
+  app.use(compression({
+    threshold: 1024,
+    filter(req, res) {
+      if (req.headers['x-no-compression']) return false;
+      return compression.filter(req, res);
+    },
+  }));
   app.use((_req, res, next) => {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
@@ -85,8 +103,10 @@ export function createApp({
   app.use('/api/status', statusRoutes);
   app.use('/api/upload', uploadRouter);
   app.use('/api/notifications', notificationRoutes);
+  app.use('/api/calls', callRoutes);
 
   app.use((req, res) => res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` }));
+  if (process.env.SENTRY_DSN) Sentry.setupExpressErrorHandler(app);
   app.use((error, _req, res, _next) => {
     if (error.name === 'ValidationError') {
       return res.status(400).json({ error: 'The submitted data is invalid.' });
