@@ -14,7 +14,7 @@ The app already registers its root `/sw.js`; do not add a competing `firebase-me
 ### Where the other values come from
 
 - `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, and `VITE_FIREBASE_APP_ID`: Firebase Console → **Project settings** → **General** → **Your apps** → select the Web app config.
-- `VITE_API_URL`: deployed API base URL, normally ending in `/api`. This same base is used to derive the Socket.IO origin; the current client does not read `VITE_SOCKET_URL`.
+- `VITE_API_URL`: deployed API **origin**, with no `/api` suffix (the client adds `/api/...` to request paths). This same base is used to derive the Socket.IO origin; the current client does not read `VITE_SOCKET_URL`.
 - The current client does not read `VITE_CLOUDINARY_CLOUD_NAME`; Cloudinary credentials are server-side (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`).
 - Server Firebase Admin uses separate `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` variables, not a single `FIREBASE_ADMIN_CREDENTIALS` variable. Obtain a service account from Firebase Console → **Project settings** → **Service accounts**. Keep the private key only in the backend host's secret settings.
 
