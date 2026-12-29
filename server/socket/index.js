@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
-import { Group, Message, Notification, Session, User } from '../models/index.js';
+import { CallHistory, Group, Message, Notification, Session, User } from '../models/index.js';
 import { hasValidSessionClaims } from '../utils/sessions.js';
 import { emitPresence, getPresenceRecipientIds } from '../utils/presence.js';
+import { sendPushNotifications } from '../utils/pushNotifications.js';
 
 const stateByServer = new WeakMap();
 
@@ -101,6 +103,9 @@ export function attachSocketServer(httpServer, allowedOrigins) {
     onlineUsers: new Set(),
     recipientsByUser: new Map(),
     userMessageCount: new Map(),
+    typingEventCount: new Map(),
+    callEventCount: new Map(),
+    callTimers: new Map(),
   };
   stateByServer.set(io, state);
 
@@ -171,22 +176,203 @@ export function attachSocketServer(httpServer, allowedOrigins) {
       console.error('Presence update failed:', error.message);
     }
 
-    async function canContact(peerId) {
+    async function canContact(peerId, requireTypingEnabled = false) {
       if (!mongoose.isValidObjectId(peerId) || peerId === userId) return false;
       const [caller, receiver] = await Promise.all([
-        User.findById(userId).select('blockedUsers'),
+        User.findById(userId).select('blockedUsers privacy.typingIndicator'),
         User.findById(peerId).select('blockedUsers'),
       ]);
       return Boolean(caller && receiver &&
+        (!requireTypingEnabled || caller.privacy?.typingIndicator !== false) &&
         !caller.blockedUsers.some((id) => id.equals(peerId)) &&
         !receiver.blockedUsers.some((id) => id.equals(userId)));
     }
 
-    socket.on('typing', async ({ to, isTyping } = {}) => {
+    socket.on('typing', async (payload) => {
+      const now = Date.now();
+      let eventCount = state.typingEventCount.get(userId);
+      if (!eventCount || now >= eventCount.resetAt) {
+        eventCount = { count: 0, resetAt: now + 60 * 1000 };
+      }
+      eventCount.count += 1;
+      state.typingEventCount.set(userId, eventCount);
+      if (eventCount.count > 120) {
+        socket.emit('error', { message: 'Too many typing updates. Please slow down.' });
+        return;
+      }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+          typeof payload.to !== 'string' || typeof payload.isTyping !== 'boolean') return;
       try {
-        if (await canContact(to)) io.to(`user:${to}`).emit('typing_indicator', { from: userId, isTyping: Boolean(isTyping) });
+        if (await canContact(payload.to, true)) {
+          io.to(`user:${payload.to}`).emit('typing_indicator', { from: userId, isTyping: payload.isTyping });
+        }
       } catch (error) {
         console.error('Typing event failed:', error.message);
+      }
+    });
+
+    function allowCallEvent(acknowledge) {
+      const now = Date.now();
+      let eventCount = state.callEventCount.get(userId);
+      if (!eventCount || now >= eventCount.resetAt) eventCount = { count: 0, resetAt: now + 60 * 1000 };
+      eventCount.count += 1;
+      state.callEventCount.set(userId, eventCount);
+      if (eventCount.count <= 30) return true;
+      if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Too many call events. Please slow down.' });
+      return false;
+    }
+
+    function clearCallTimer(callId) {
+      const timer = state.callTimers.get(callId);
+      if (timer) clearTimeout(timer);
+      state.callTimers.delete(callId);
+    }
+
+    function validCallId(callId) {
+      return typeof callId === 'string' && callId.length > 0 && callId.length <= 80;
+    }
+
+    socket.on('call:start', async (payload, acknowledge) => {
+      if (!allowCallEvent(acknowledge)) return;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+          typeof payload.to !== 'string' || !['voice', 'video'].includes(payload.callType)) {
+        if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Invalid call request.' });
+        return;
+      }
+      try {
+        if (!await canContact(payload.to)) {
+          if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'This user is unavailable.' });
+          return;
+        }
+        const callId = randomUUID();
+        const startTime = new Date();
+        await CallHistory.create({
+          callId,
+          callerId: userId,
+          receiverId: payload.to,
+          callType: payload.callType,
+          status: 'missed',
+          duration: 0,
+          startTime,
+        });
+        const timer = setTimeout(async () => {
+          state.callTimers.delete(callId);
+          try {
+            const result = await CallHistory.updateOne(
+              { callId, status: 'missed', endTime: null },
+              { $set: { endTime: new Date() } },
+            );
+            if (result.modifiedCount) {
+              try {
+                await sendPushNotifications([payload.to], {
+                  title: 'Missed call',
+                  body: payload.callType === 'video' ? 'You have a missed video call.' : 'You have a missed voice call.',
+                  data: { type: 'missed_call', callId },
+                });
+              } catch (error) {
+                console.error('Missed call push failed:', error.message);
+              }
+            }
+          } catch (error) {
+            console.error('Missed call update failed:', error.message);
+          }
+        }, 30 * 1000);
+        timer.unref?.();
+        state.callTimers.set(callId, timer);
+        io.to(`user:${payload.to}`).emit('incoming_call', {
+          callId,
+          from: userId,
+          callType: payload.callType,
+          startTime,
+        });
+        if (typeof acknowledge === 'function') acknowledge({ success: true, callId });
+      } catch (error) {
+        console.error('Call start failed:', error.message);
+        if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Could not start the call.' });
+      }
+    });
+
+    socket.on('call:answer', async (payload, acknowledge) => {
+      if (!allowCallEvent(acknowledge)) return;
+      if (!validCallId(payload?.callId)) {
+        if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Invalid call id.' });
+        return;
+      }
+      try {
+        const call = await CallHistory.findOneAndUpdate(
+          { callId: payload.callId, receiverId: userId, status: 'missed', endTime: null },
+          { $set: { status: 'answered' } },
+          { new: true },
+        );
+        if (!call) {
+          if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Call is no longer available.' });
+          return;
+        }
+        clearCallTimer(call.callId);
+        io.to(`user:${call.callerId}`).emit('call:answered', { callId: call.callId });
+        if (typeof acknowledge === 'function') acknowledge({ success: true });
+      } catch (error) {
+        console.error('Call answer failed:', error.message);
+        if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Could not answer the call.' });
+      }
+    });
+
+    socket.on('call:reject', async (payload, acknowledge) => {
+      if (!allowCallEvent(acknowledge)) return;
+      if (!validCallId(payload?.callId)) {
+        if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Invalid call id.' });
+        return;
+      }
+      try {
+        const call = await CallHistory.findOneAndUpdate(
+          { callId: payload.callId, receiverId: userId, status: 'missed', endTime: null },
+          { $set: { status: 'rejected', endTime: new Date() } },
+          { new: true },
+        );
+        if (!call) {
+          if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Call is no longer available.' });
+          return;
+        }
+        clearCallTimer(call.callId);
+        io.to(`user:${call.callerId}`).emit('call:rejected', { callId: call.callId });
+        if (typeof acknowledge === 'function') acknowledge({ success: true });
+      } catch (error) {
+        console.error('Call rejection failed:', error.message);
+        if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Could not reject the call.' });
+      }
+    });
+
+    socket.on('call:end', async (payload, acknowledge) => {
+      if (!allowCallEvent(acknowledge)) return;
+      if (!validCallId(payload?.callId)) {
+        if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Invalid call id.' });
+        return;
+      }
+      try {
+        const call = await CallHistory.findOne({
+          callId: payload.callId,
+          endTime: null,
+          $or: [{ callerId: userId }, { receiverId: userId }],
+        });
+        if (!call) {
+          if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Call is no longer active.' });
+          return;
+        }
+        const endTime = new Date();
+        const duration = call.status === 'answered'
+          ? Math.max(0, Math.floor((endTime.getTime() - call.startTime.getTime()) / 1000))
+          : 0;
+        await CallHistory.updateOne(
+          { callId: call.callId, endTime: null },
+          { $set: { endTime, duration } },
+        );
+        clearCallTimer(call.callId);
+        const peerId = String(call.callerId) === userId ? call.receiverId : call.callerId;
+        io.to(`user:${peerId}`).emit('call:ended', { callId: call.callId, duration });
+        if (typeof acknowledge === 'function') acknowledge({ success: true, duration });
+      } catch (error) {
+        console.error('Call end failed:', error.message);
+        if (typeof acknowledge === 'function') acknowledge({ success: false, error: 'Could not end the call.' });
       }
     });
 
@@ -208,6 +394,8 @@ export function attachSocketServer(httpServer, allowedOrigins) {
         }
         if (!state.onlineUsers.delete(userId)) return;
         state.userMessageCount.delete(userId);
+        state.typingEventCount.delete(userId);
+        state.callEventCount.delete(userId);
         state.connectionGeneration.delete(userId);
         const lastSeen = new Date();
         state.recipientsByUser.delete(userId);

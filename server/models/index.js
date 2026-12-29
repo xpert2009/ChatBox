@@ -14,6 +14,7 @@ const privacySchema = new Schema({
   photo: { type: String, enum: ['everyone', 'contacts', 'nobody'], default: 'everyone' },
   online: { type: String, enum: ['everyone', 'nobody'], default: 'everyone' },
   readReceipts: { type: Boolean, default: true },
+  typingIndicator: { type: Boolean, default: true },
 }, { _id: false });
 
 const userSettingsSchema = new Schema({
@@ -34,6 +35,7 @@ const userSchema = new Schema({
   isOnline: { type: Boolean, default: false },
   lastSeen: { type: Date, default: Date.now },
   blockedUsers: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+  pushTokens: [{ type: String, maxlength: 4096 }],
   privacy: { type: privacySchema, default: () => ({}) },
   settings: { type: userSettingsSchema, default: () => ({}) },
 }, { timestamps: true });
@@ -139,6 +141,20 @@ notificationSchema.index({ recipient: 1, readAt: 1, createdAt: -1 });
 notificationSchema.index({ recipient: 1, deliveredAt: 1 });
 notificationSchema.index({ recipient: 1, messageId: 1 }, { unique: true });
 
+const callHistorySchema = new Schema({
+  callId: { type: String, required: true, unique: true, maxlength: 80 },
+  callerId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  receiverId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  callType: { type: String, enum: ['voice', 'video'], required: true },
+  status: { type: String, enum: ['missed', 'answered', 'rejected'], required: true, default: 'missed' },
+  duration: { type: Number, min: 0, default: 0 },
+  startTime: { type: Date, required: true },
+  endTime: { type: Date, default: null },
+}, { timestamps: true, collection: 'call_history' });
+callHistorySchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 });
+callHistorySchema.index({ callerId: 1, createdAt: -1 });
+callHistorySchema.index({ receiverId: 1, createdAt: -1 });
+
 export const User = models.User || model('User', userSchema);
 export const Message = models.Message || model('Message', messageSchema);
 export const GroupMessage = models.GroupMessage || model('GroupMessage', groupMessageSchema, 'group_messages');
@@ -147,3 +163,4 @@ export const Status = models.Status || model('Status', statusSchema);
 export const Media = models.Media || model('Media', mediaSchema, 'media');
 export const Session = models.Session || model('Session', sessionSchema, 'sessions');
 export const Notification = models.Notification || model('Notification', notificationSchema, 'notifications');
+export const CallHistory = models.CallHistory || model('CallHistory', callHistorySchema, 'call_history');

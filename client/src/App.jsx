@@ -1,11 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
+import InfiniteLoader from 'react-window-infinite-loader';
+import { VariableSizeList } from 'react-window';
+import { AutoSizer } from 'react-virtualized-auto-sizer';
 import toast, { Toaster } from 'react-hot-toast';
 import {
   ArrowLeft, Check, CheckCheck, ChevronDown, CircleUserRound, Download, FileText, Info,
   Copy, Image, LogOut, MessageCircle, MoreHorizontal, Paperclip,
-  Plus, Search, Send, Settings, Smile, UserPlus, UsersRound, X,
+  Phone, Plus, Search, Send, Settings, Smile, UserPlus, UsersRound, Video, X,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
@@ -14,6 +17,7 @@ import {
 } from 'firebase/auth';
 import api, { clearAuthToken, getAuthToken, getErrorMessage, setAuthToken } from './lib/api';
 import { auth, googleProvider, isFirebaseConfigured } from './lib/firebase';
+import { registerPushNotifications } from './lib/firebaseMessaging';
 import { useAuthStore } from './store/authStore';
 import './App.css';
 
@@ -21,35 +25,232 @@ const SOCKET_URL = import.meta.env.VITE_API_URL
   || import.meta.env.VITE_BACKEND_URL
   || 'https://chatbox-pgpf.onrender.com';
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
+const DownloadPage = lazy(() => import('./DownloadPage'));
 const IMAGE_REACTIONS = ['❤️', '👍', '😂', '😮', '😢'];
+const OFFLINE_MESSAGE_QUEUE_KEY = 'dream-chat-offline-message-queue';
+
+function readOfflineMessageQueue() {
+  try {
+    const queue = JSON.parse(localStorage.getItem(OFFLINE_MESSAGE_QUEUE_KEY) || '[]');
+    return Array.isArray(queue) ? queue : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeOfflineMessageQueue(queue) {
+  try {
+    localStorage.setItem(OFFLINE_MESSAGE_QUEUE_KEY, JSON.stringify(queue));
+  } catch (error) {
+    console.warn('Offline message queue could not be saved:', error);
+  }
+}
+
+function queueOfflineMessage(payload) {
+  const queue = readOfflineMessageQueue();
+  queue.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, payload, queuedAt: Date.now() });
+  writeOfflineMessageQueue(queue);
+}
 
 function getImageDownloadUrl(fileURL) {
+  const safeURL = getSafeHttpsUrl(fileURL);
+  if (!safeURL) return '';
   try {
-    const url = new URL(fileURL);
+    const url = new URL(safeURL);
     if (url.hostname === 'res.cloudinary.com' && url.pathname.includes('/image/upload/')) {
       url.pathname = url.pathname.replace('/image/upload/', '/image/upload/fl_attachment/');
       return url.toString();
     }
   } catch {
-    return fileURL;
+    return '';
   }
-  return fileURL;
+  return safeURL;
 }
 
+function getSafeHttpsUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
+function getCloudinaryImageUrl(value, transforms) {
+  const safeURL = getSafeHttpsUrl(value);
+  if (!safeURL) return '';
+  try {
+    const url = new URL(safeURL);
+    if (url.hostname !== 'res.cloudinary.com' || !url.pathname.includes('/image/upload/')) return safeURL;
+    url.pathname = url.pathname.replace('/image/upload/', `/image/upload/${transforms}/`);
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function useDialogFocusTrap(dialogRef, onClose, onKeyDown) {
+  const closeRef = useRef(onClose);
+  const keyDownRef = useRef(onKeyDown);
+
+  useEffect(() => {
+    closeRef.current = onClose;
+    keyDownRef.current = onKeyDown;
+  }, [onClose, onKeyDown]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return undefined;
+    const previousFocus = document.activeElement;
+    const focusable = () => [...dialog.querySelectorAll(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+    )];
+    const elements = focusable();
+    (elements[0] || dialog).focus();
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        closeRef.current();
+        return;
+      }
+      if (event.key === 'Tab') {
+        const currentFocusable = focusable();
+        if (!currentFocusable.length) {
+          event.preventDefault();
+          dialog.focus();
+        } else if (event.shiftKey && (document.activeElement === currentFocusable[0] || !dialog.contains(document.activeElement))) {
+          event.preventDefault();
+          currentFocusable[currentFocusable.length - 1].focus();
+        } else if (!event.shiftKey && (document.activeElement === currentFocusable[currentFocusable.length - 1] || !dialog.contains(document.activeElement))) {
+          event.preventDefault();
+          currentFocusable[0].focus();
+        }
+        return;
+      }
+      keyDownRef.current?.(event);
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [dialogRef]);
+}
+
+class ErrorBoundary extends Component {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <section className={`error-boundary-fallback ${this.props.fallbackClassName || ''}`} role="alert">
+          <p>Something went wrong.</p>
+          <button type="button" onClick={() => window.location.reload()}>Reload?</button>
+        </section>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function estimateMessageHeight(message) {
+  if (message.type === 'image' || message.type === 'video') return 320;
+  if (message.type === 'audio' || message.type === 'document') return 110;
+  const contentLength = (message.content || '').length + (message.replyTo?.content || '').length;
+  return 70 + Math.ceil(contentLength / 42) * 21;
+}
+
+const MessageVirtualRow = memo(function MessageVirtualRow({ index, style, data }) {
+  const rowRef = useRef(null);
+  const itemKey = data.getItemKey(index);
+  useLayoutEffect(() => {
+    const element = rowRef.current;
+    if (!element) return undefined;
+    const measure = () => data.onMeasure(index, itemKey, element.getBoundingClientRect().height);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [data, index, itemKey]);
+
+  return <div style={style}><div ref={rowRef} className="virtual-message-row">{data.renderItem(index)}</div></div>;
+});
+
+const MessageBubble = memo(function MessageBubble({
+  message,
+  showDate,
+  own,
+  groupStart,
+  isLastOwnMessage,
+  isGroup,
+  userId,
+  menuOpen,
+  onOpenProfile,
+  onPreview,
+  onReact,
+  onReply,
+  onToggleMenu,
+}) {
+  const safeFileURL = getSafeHttpsUrl(message.fileURL);
+  return (
+    <div className={`message-wrap ${own ? 'message-own' : ''} ${groupStart ? 'message-group-start' : 'message-continuation'}`}>
+      {showDate && <div className="date-divider"><span>{formatDate(message.createdAt)}</span></div>}
+      {!own && <button type="button" className={`message-sender-profile ${groupStart ? '' : 'message-avatar-spacer'}`} aria-label={`View ${message.sender?.name || 'sender'}'s profile`} onClick={() => void onOpenProfile(message.sender)}>
+        <Avatar person={message.sender} size="small" />
+      </button>}
+      <div className={`message-bubble ${own ? 'outgoing' : 'incoming'} ${message.type === 'image' ? 'message-image-bubble' : ''}`} onDoubleClick={() => onReact(message._id, '❤️')}>
+        {isGroup && !own && <button type="button" className="sender-name" onClick={() => void onOpenProfile(message.sender)}>{message.sender?.name || 'Dream Chat user'}</button>}
+        {message.replyTo && <div className="quoted-message">{message.replyTo.content || 'Attachment'}</div>}
+        {message.type === 'image' && (
+          <div className="image-message-card">
+            <button type="button" className="image-preview-trigger" aria-label={`Preview ${message.fileName || 'photo'}`} onClick={() => onPreview(message)}>
+              <img className="message-image" src={getCloudinaryImageUrl(safeFileURL, 'q_auto,f_auto,w_800') || safeFileURL || undefined} alt={message.fileName || 'Shared image'} loading="lazy" decoding="async" />
+            </button>
+            <ImageMessageActions message={message} userId={userId} onReact={onReact} />
+          </div>
+        )}
+        {message.type === 'video' && safeFileURL && <video className="message-video" src={safeFileURL} controls preload="metadata" />}
+        {message.type === 'audio' && safeFileURL && <audio src={safeFileURL} controls />}
+        {message.type === 'document' && (safeFileURL
+          ? <a className="document-link" href={safeFileURL} target="_blank" rel="noreferrer"><FileText size={23} /><span><b>{message.fileName || 'Document'}</b><small>{formatSize(message.fileSize)}</small></span></a>
+          : <span className="document-link document-link-unavailable"><FileText size={23} /><span><b>{message.fileName || 'Document'}</b><small>Attachment unavailable</small></span></span>)}
+        {message.type === 'text' && message.content && <p>{message.content}</p>}
+        <span className="message-meta"><time>{formatTime(message.createdAt)}</time>{own && <MessageStatusMark status={message.status} />}</span>
+        <button type="button" className="message-more" aria-label="Message actions" onClick={() => onToggleMenu(message._id)}><MoreHorizontal size={14} /></button>
+        {menuOpen && <div className="message-menu"><button type="button" onClick={() => onReply(message)}>Reply</button><button type="button" onClick={() => navigator.clipboard.writeText(message.content || message.fileURL).then(() => toast.success('Copied'))}>Copy</button></div>}
+        {message.reactions?.length > 0 && <div className="message-reaction-pill" aria-label="Message reactions">{message.reactions.map((reaction, reactionIndex) => <span key={`${reaction.emoji}-${reactionIndex}`}>{reaction.emoji}</span>)}</div>}
+        {isLastOwnMessage && message.status === 'read' && <small className="seen-label">Seen</small>}
+      </div>
+    </div>
+  );
+});
+
 function ImageMessageActions({ message, userId, onReact }) {
+  const downloadUrl = getImageDownloadUrl(message.fileURL);
   const reactions = message.reactions || [];
   return (
     <div className="image-message-actions">
-      <a
-        className="image-download-button"
-        href={getImageDownloadUrl(message.fileURL)}
-        download={message.fileName || 'chat-image'}
-        aria-label={`Download ${message.fileName || 'photo'}`}
-        title="Download photo"
-      >
-        <Download size={14} />
-        <span>Download</span>
-      </a>
+      {downloadUrl && (
+        <a
+          className="image-download-button"
+          href={downloadUrl}
+          download={message.fileName || 'chat-image'}
+          aria-label={`Download ${message.fileName || 'photo'}`}
+          title="Download photo"
+        >
+          <Download size={14} />
+          <span>Download</span>
+        </a>
+      )}
       <div className="photo-reactions" role="group" aria-label="React to photo">
         {IMAGE_REACTIONS.map((emoji) => {
           const matching = reactions.filter((reaction) => reaction.emoji === emoji);
@@ -74,21 +275,16 @@ function ImageMessageActions({ message, userId, onReact }) {
 }
 
 function ImagePreviewModal({ message, userId, onClose, onReact }) {
-  useEffect(() => {
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  const dialogRef = useRef(null);
+  useDialogFocusTrap(dialogRef, onClose);
 
   return (
     <div className="image-preview-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section className="image-preview-dialog" role="dialog" aria-modal="true" aria-label="Photo preview">
-        <button type="button" className="image-preview-close" aria-label="Close photo preview" onClick={onClose}>×</button>
-        <img src={message.fileURL} alt={message.fileName || 'Shared photo'} />
+      <section ref={dialogRef} className="image-preview-dialog" role="dialog" aria-modal="true" aria-label="Photo preview" tabIndex={-1}>
+        <button type="button" className="image-preview-close" aria-label="Close photo preview" onClick={onClose}><X size={19} /></button>
+        <img src={getCloudinaryImageUrl(message.fileURL, 'q_auto,f_auto,w_1200') || getSafeHttpsUrl(message.fileURL) || undefined} alt={message.fileName || 'Shared photo'} decoding="async" />
         <ImageMessageActions message={message} userId={userId} onReact={onReact} />
       </section>
     </div>
@@ -97,10 +293,13 @@ function ImagePreviewModal({ message, userId, onClose, onReact }) {
 
 function Avatar({ person, size = 'normal', online = false }) {
   const label = person?.name || person?.username || 'Dream Chat';
+  const dimension = size === 'small' ? 34 : size === 'large' ? 62 : size === 'xlarge' ? 96 : 44;
+  const photoURL = getCloudinaryImageUrl(person?.photoURL, 'w_150,h_150,c_fill,q_auto,f_auto') ||
+    getSafeHttpsUrl(person?.photoURL);
   return (
     <span className={`avatar avatar-${size}`}>
-      {person?.photoURL
-        ? <img src={person.photoURL} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
+      {photoURL
+        ? <img src={photoURL} alt="" width={dimension} height={dimension} referrerPolicy="no-referrer" loading="lazy" decoding="async" />
         : <span aria-hidden="true">{label.slice(0, 1).toUpperCase()}</span>}
       {online && <i className="online-dot" aria-label="Online" />}
     </span>
@@ -108,11 +307,7 @@ function Avatar({ person, size = 'normal', online = false }) {
 }
 
 function DMark({ className = '' }) {
-  return (
-    <svg className={className} viewBox="0 0 40 40" aria-hidden="true">
-      <path d="M5 4h13c11.4 0 18 6.1 18 16s-6.6 16-18 16H5V4Zm9 8v16h4c6.1 0 9-2.6 9-8s-2.9-8-9-8h-4Z" fill="currentColor" fillRule="evenodd" />
-    </svg>
-  );
+  return <img className={className} src="/dreamchat-logo.png?v=2" alt="" aria-hidden="true" draggable="false" />;
 }
 
 function MessageStatusMark({ status }) {
@@ -209,16 +404,16 @@ function LoginPage() {
       <div className="login-art" aria-hidden="true">
         <div className="art-glow art-glow-one" />
         <div className="art-glow art-glow-two" />
-        <div className="art-note note-one">Good morning! ☀️</div>
-        <div className="art-note note-two">The little things are better shared.</div>
-        <div className="art-orbit"><MessageCircle size={54} strokeWidth={1.4} /></div>
+        <div className="art-note note-one">Welcome back</div>
+        <div className="art-note note-two">Conversations stay close.</div>
+        <div className="art-orbit"><DMark /></div>
       </div>
       <section className="login-card">
         <div className="brand-mark"><DMark /><span>DreamChat</span></div>
         <div className="login-copy">
-          <span className="eyebrow">YOUR PEOPLE, CLOSER</span>
+          <span className="eyebrow">PRIVATE MESSAGING</span>
           <h1>Dream <em>Chat</em></h1>
-          <p>A quieter corner of the internet for the people who matter most.</p>
+          <p>Keep conversations with friends, family, and teammates in one focused place.</p>
         </div>
         {error && <div className="form-error" role="alert">{error}</div>}
         <button className="google-button" onClick={handleGoogleLogin} disabled={busy || !isFirebaseConfigured}>
@@ -227,7 +422,7 @@ function LoginPage() {
         </button>
         {showConnectionHint && <p className="connection-hint" role="status">Connecting to Dream Chat is taking a little longer than usual…</p>}
         {!isFirebaseConfigured && <p className="setup-hint">Add your Firebase web app settings to <code>client/.env</code> to enable sign-in.</p>}
-        <p className="login-terms">By continuing, you agree to keep this a kind place.</p>
+        <p className="login-terms">Sign in to continue to your conversations.</p>
       </section>
     </main>
   );
@@ -292,8 +487,8 @@ function SetupPage() {
       <form className="setup-card" onSubmit={submit}>
         <div className="setup-brand"><DMark /><span>DreamChat</span></div>
         <Avatar person={user} size="large" />
-        <span className="eyebrow">ONE LAST THING</span>
-        <h1>Set up Dream Chat.</h1>
+        <span className="eyebrow">PROFILE SETUP</span>
+        <h1>Set up your profile</h1>
         <p>Your username helps friends find you. You can change it later.</p>
         <label className="input-label" htmlFor="username">Your username</label>
         <div className="username-input"><span>@</span><input id="username" value={username} onChange={(event) => { setUsername(event.target.value); setAvailable(null); }} minLength={3} maxLength={20} required /></div>
@@ -315,8 +510,14 @@ function AppShell() {
   const [conversations, setConversations] = useState([]);
   const [groups, setGroups] = useState([]);
   const [statuses, setStatuses] = useState([]);
+  const [dataLoading, setDataLoading] = useState(true);
+  const [dataError, setDataError] = useState('');
   const [active, setActive] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesError, setMessagesError] = useState('');
+  const [messageLoadAttempt, setMessageLoadAttempt] = useState(0);
+  const [showNewMessages, setShowNewMessages] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [messageCursor, setMessageCursor] = useState(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -342,6 +543,8 @@ function AppShell() {
   const [previewImage, setPreviewImage] = useState(null);
   const socketRef = useRef(null);
   const scrollRef = useRef(null);
+  const listRef = useRef(null);
+  const messageSizeCacheRef = useRef(new Map());
   const scrollAdjustmentRef = useRef(null);
   const shouldStickToBottomRef = useRef(true);
   const loadingOlderRef = useRef(false);
@@ -352,6 +555,7 @@ function AppShell() {
   const profileLookupRef = useRef(0);
   const activeRef = useRef(active);
   const userRef = useRef(user);
+  const pushTokenRef = useRef(null);
   const navigate = useNavigate();
   const userId = user?._id;
   const [theme, setTheme] = useState(() => {
@@ -373,12 +577,52 @@ function AppShell() {
     () => conversations.reduce((total, entry) => total + (entry.unread || 0), 0),
     [conversations],
   );
+  const filteredConversations = useMemo(() => conversations.filter((entry) => {
+    if (conversationFilter === 'unread') return entry.unread > 0;
+    if (conversationFilter === 'online') return entry.user.online;
+    return true;
+  }), [conversationFilter, conversations]);
+  const filteredGroups = useMemo(
+    () => groups.filter((group) => group.name.toLowerCase().includes(query.toLowerCase())),
+    [groups, query],
+  );
+  const lastOwnMessageId = useMemo(
+    () => messages.slice().reverse().find((message) => message.sender?._id === userId)?._id,
+    [messages, userId],
+  );
   const sharedImages = useMemo(
     () => messages.filter((message) => message.type === 'image' && message.fileURL).slice(-3).reverse(),
     [messages],
   );
   useEffect(() => { activeRef.current = active; }, [active]);
   useEffect(() => { userRef.current = user; }, [user]);
+  useEffect(() => {
+    if (!userId || user?.settings?.notifications === false) return undefined;
+    let active = true;
+    let unsubscribe = () => {};
+    registerPushNotifications((payload) => {
+      const title = payload.notification?.title || 'New message';
+      const body = payload.notification?.body;
+      toast(body ? `${title}: ${body}` : title);
+    }).then(async (registration) => {
+      if (!registration) return;
+      if (!active) {
+        registration.unsubscribe();
+        return;
+      }
+      pushTokenRef.current = registration.token;
+      unsubscribe = registration.unsubscribe;
+      try {
+        await api.put('/api/users/push-token', { token: registration.token });
+      } catch (error) {
+        console.warn('Push token could not be saved:', getErrorMessage(error));
+      }
+    }).catch((error) => console.warn('Push notification setup failed:', error));
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [userId, user?.settings?.notifications]);
 
   const saveUser = useCallback((updatedUser) => {
     setUser(updatedUser);
@@ -406,10 +650,60 @@ function AppShell() {
   const loadData = useCallback(async () => {
     try {
       applyLoadedData(await fetchAppData());
+      setDataError('');
     } catch (error) {
+      setDataError(getErrorMessage(error));
       toast.error(getErrorMessage(error));
     }
   }, [applyLoadedData, fetchAppData]);
+
+  useEffect(() => {
+    let flushing = false;
+
+    async function flushOfflineMessageQueue() {
+      if (flushing || !navigator.onLine) return;
+      flushing = true;
+      const queue = readOfflineMessageQueue();
+      const remaining = [];
+      let sentCount = 0;
+
+      for (const item of queue) {
+        try {
+          const { data } = await api.post('/api/messages', item.payload);
+          sentCount++;
+          const currentActive = activeRef.current;
+          const payload = item.payload;
+          const activeMatches = payload.groupId
+            ? currentActive?.type === 'group' && currentActive.id === payload.groupId
+            : currentActive?.type === 'user' && currentActive.id === payload.to;
+          if (activeMatches) {
+            setMessages((current) => current.some((message) => message._id === data.message._id)
+              ? current
+              : [...current, data.message]);
+          }
+        } catch (error) {
+          if (!error.response) remaining.push(item);
+          else if (error.response.status >= 500) remaining.push(item);
+          else console.warn('Queued message was rejected by the server:', getErrorMessage(error));
+        }
+      }
+
+      writeOfflineMessageQueue(remaining);
+      if (sentCount) {
+        await loadData();
+        toast.success(`${sentCount} queued message${sentCount === 1 ? '' : 's'} sent`);
+      }
+      flushing = false;
+    }
+
+    const handleOnline = () => {
+      void flushOfflineMessageQueue();
+    };
+    window.addEventListener('online', handleOnline);
+    if (navigator.onLine) void flushOfflineMessageQueue();
+
+    return () => window.removeEventListener('online', handleOnline);
+  }, [loadData]);
 
   useEffect(() => {
     let activeEffect = true;
@@ -451,9 +745,17 @@ function AppShell() {
     let activeEffect = true;
     fetchAppData()
       .then((data) => {
-        if (activeEffect) applyLoadedData(data);
+        if (activeEffect) {
+          applyLoadedData(data);
+          setDataError('');
+        }
       })
-      .catch((error) => toast.error(getErrorMessage(error)));
+      .catch((error) => {
+        if (activeEffect) setDataError(getErrorMessage(error));
+      })
+      .finally(() => {
+        if (activeEffect) setDataLoading(false);
+      });
     const socket = io(SOCKET_URL, { auth: { token: getAuthToken() } });
     socketRef.current = socket;
     socket.on('connect_error', (error) => toast.error(`Live updates unavailable: ${error.message}`));
@@ -464,7 +766,10 @@ function AppShell() {
         ? message.group === currentActive.id || message.group?._id === currentActive.id
         : (!message.group && (message.sender?._id === currentActive?.id || message.sender === currentActive?.id ||
           message.receiver === currentActive?.id || message.receiver?._id === currentActive?.id));
-      if (selected) setMessages((current) => current.some((item) => item._id === message._id) ? current : [...current, message]);
+      if (selected) {
+        if (!fromSelf && !shouldStickToBottomRef.current) setShowNewMessages(true);
+        setMessages((current) => current.some((item) => item._id === message._id) ? current : [...current, message]);
+      }
       if (selected && !fromSelf) {
         if (message.group) api.put(`/api/messages/read/group/${message.group._id || message.group}`).catch(() => {});
         else api.put(`/api/messages/read/${message.sender?._id || message.sender}`).catch(() => {});
@@ -544,36 +849,44 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (!active) {
-      return undefined;
-    }
+    if (!active) return undefined;
     let current = true;
     const params = active.type === 'group' ? { groupId: active.id, limit: 100 } : { userId: active.id, limit: 100 };
+    shouldStickToBottomRef.current = true;
     api.get('/api/messages', { params })
       .then(({ data }) => {
         if (current) {
           setMessages(data.messages);
           setHasMoreMessages(data.hasMore);
           setMessageCursor(data.nextCursor);
+          setShowNewMessages(false);
+          setMessagesError('');
+          setMessagesLoading(false);
         }
       })
-      .catch((error) => toast.error(getErrorMessage(error)));
+      .catch((error) => {
+        if (current) {
+          setMessagesError(getErrorMessage(error));
+          setMessagesLoading(false);
+        }
+      });
     if (active.type === 'user') api.put(`/api/messages/read/${active.id}`).catch(() => {});
     else api.put(`/api/messages/read/group/${active.id}`).catch(() => {});
     return () => { current = false; };
-  }, [active]);
+  }, [active, messageLoadAttempt]);
 
   useLayoutEffect(() => {
     const container = scrollRef.current;
+    listRef.current?.resetAfterIndex(0, true);
     if (!container) return;
     if (scrollAdjustmentRef.current) {
       const { scrollHeight, scrollTop } = scrollAdjustmentRef.current;
       container.scrollTop = scrollTop + (container.scrollHeight - scrollHeight);
       scrollAdjustmentRef.current = null;
     } else if (shouldStickToBottomRef.current) {
-      container.scrollTop = container.scrollHeight;
+      listRef.current?.scrollToItem(Math.max(0, messages.length + (hasMoreMessages ? 1 : 0) - 1), 'end');
     }
-  }, [messages]);
+  }, [messages, hasMoreMessages]);
 
   const loadOlderMessages = useCallback(async () => {
     if (!active || !hasMoreMessages || !messageCursor || loadingOlderRef.current) return;
@@ -609,10 +922,24 @@ function AppShell() {
     }
   }, [active, hasMoreMessages, messageCursor]);
 
-  function handleMessageScroll(event) {
-    const container = event.currentTarget;
-    shouldStickToBottomRef.current = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
-    if (container.scrollTop < 80) loadOlderMessages();
+  const handleMessageScroll = useCallback(({ scrollOffset }) => {
+    const container = scrollRef.current;
+    if (!container) return;
+    shouldStickToBottomRef.current = container.scrollHeight - scrollOffset - container.clientHeight < 120;
+    if (shouldStickToBottomRef.current) setShowNewMessages(false);
+    if (scrollOffset < 80) loadOlderMessages();
+  }, [loadOlderMessages]);
+
+  function retryMessageLoad() {
+    setMessagesLoading(true);
+    setMessagesError('');
+    setMessageLoadAttempt((attempt) => attempt + 1);
+  }
+
+  async function retryDataLoad() {
+    setDataLoading(true);
+    await loadData();
+    setDataLoading(false);
   }
 
   async function searchUsers(event) {
@@ -635,7 +962,7 @@ function AppShell() {
     }
   }
 
-  async function openUserProfile(person) {
+  const openUserProfile = useCallback(async (person) => {
     const id = typeof person === 'string' ? person : person?._id || person?.id;
     if (!id) {
       toast.error('This profile is unavailable.');
@@ -663,13 +990,13 @@ function AppShell() {
     } finally {
       if (profileLookupRef.current === requestId) setViewingUserLoading(false);
     }
-  }
+  }, [userId]);
 
-  function closeUserProfile() {
+  const closeUserProfile = useCallback(() => {
     profileLookupRef.current += 1;
     setViewingUser(null);
     setViewingUserLoading(false);
-  }
+  }, []);
 
   function messageViewedUser() {
     if (!viewingUser) return;
@@ -679,7 +1006,8 @@ function AppShell() {
   }
 
   useEffect(() => {
-    if (user && 'Notification' in window && Notification.permission === 'default') {
+    const pushConfigured = isFirebaseConfigured && Boolean(import.meta.env.VITE_FIREBASE_VAPID_KEY);
+    if (user && !pushConfigured && 'Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission().catch((error) => console.warn('Notification permission request failed:', error));
     }
   }, [user]);
@@ -687,7 +1015,11 @@ function AppShell() {
   async function openConversation(person, type = 'user') {
     const id = person._id || person.id;
     searchRequestRef.current += 1;
+    messageSizeCacheRef.current.clear();
+    listRef.current?.resetAfterIndex(0, true);
     setMessages([]);
+    setMessagesLoading(true);
+    setMessagesError('');
     setHasMoreMessages(false);
     setMessageCursor(null);
     paginationEpochRef.current += 1;
@@ -695,6 +1027,7 @@ function AppShell() {
     setLoadingOlder(false);
     scrollAdjustmentRef.current = null;
     shouldStickToBottomRef.current = true;
+    setShowNewMessages(false);
     setActive({ ...person, id, type, user: person });
     setProfilePanelOpen(window.matchMedia('(min-width: 1200px)').matches);
     setSection('chats');
@@ -705,7 +1038,7 @@ function AppShell() {
     setTyping(false);
   }
 
-  function onTyping(value) {
+  const onTyping = useCallback((value) => {
     setText(value);
     if (active?.type !== 'user') return;
     if (!typingActive.current) socketRef.current?.emit('typing', { to: active.id, isTyping: true });
@@ -715,11 +1048,13 @@ function AppShell() {
       socketRef.current?.emit('typing', { to: active.id, isTyping: false });
       typingActive.current = false;
     }, 900);
-  }
+  }, [active]);
 
   async function sendMessage(event) {
     event?.preventDefault();
     if (!active || (!text.trim() && !reply)) return;
+    shouldStickToBottomRef.current = true;
+    setShowNewMessages(false);
     const content = text.trim();
     setText('');
     setReply(null);
@@ -733,14 +1068,24 @@ function AppShell() {
       setMessages((current) => current.some((item) => item._id === data.message._id) ? current : [...current, data.message]);
       loadData();
     } catch (error) {
-      setText(content);
-      toast.error(getErrorMessage(error));
+      const canQueue = !navigator.onLine || !error.response || (error.response.status >= 500);
+      if (canQueue) {
+        const payload = active.type === 'group'
+          ? { groupId: active.id, content, replyTo: reply?._id }
+          : { to: active.id, content, replyTo: reply?._id };
+        queueOfflineMessage(payload);
+        toast('Message queued. It will send when the connection returns.', { icon: '📤' });
+      } else {
+        setText(content);
+        setReply(reply);
+        toast.error(getErrorMessage(error));
+      }
     } finally {
       setBusy(false);
     }
   }
 
-  async function reactToMessage(messageId, emoji) {
+  const reactToMessage = useCallback(async (messageId, emoji) => {
     try {
       const { data } = await api.put(`/api/messages/${messageId}/reaction`, { emoji });
       setMessages((current) => current.map((message) => (
@@ -749,10 +1094,87 @@ function AppShell() {
     } catch (error) {
       toast.error(getErrorMessage(error));
     }
-  }
+  }, []);
+
+  const virtualItemCount = Math.max(1, messages.length + (hasMoreMessages ? 1 : 0));
+  const getVirtualItemKey = useCallback((index) => {
+    if (hasMoreMessages && index === 0) return `history:${active?.type}:${active?.id}`;
+    const message = messages[index - (hasMoreMessages ? 1 : 0)];
+    return message?._id || `empty:${active?.type}:${active?.id}`;
+  }, [active, hasMoreMessages, messages]);
+  const getVirtualItemSize = useCallback((index) => {
+    const key = getVirtualItemKey(index);
+    const cachedSize = messageSizeCacheRef.current.get(key);
+    if (cachedSize) return cachedSize;
+    if (hasMoreMessages && index === 0) return 40;
+    const message = messages[index - (hasMoreMessages ? 1 : 0)];
+    return message ? estimateMessageHeight(message) : 1;
+  }, [getVirtualItemKey, hasMoreMessages, messages]);
+  const onMeasureMessage = useCallback((index, key, height) => {
+    const measuredSize = Math.ceil(height);
+    if (!measuredSize || messageSizeCacheRef.current.get(key) === measuredSize) return;
+    messageSizeCacheRef.current.set(key, measuredSize);
+    listRef.current?.resetAfterIndex(index);
+  }, []);
+  const toggleMessageMenu = useCallback((messageId) => {
+    setMenuMessage((current) => current === messageId ? null : messageId);
+  }, []);
+  const beginReply = useCallback((message) => {
+    setReply(message);
+    setMenuMessage(null);
+  }, []);
+  const renderVirtualMessage = useCallback((index) => {
+    if (hasMoreMessages && index === 0) {
+      return <div className="history-loader" role="status">{loadingOlder ? 'Loading older messages…' : 'Scroll up to load older messages'}</div>;
+    }
+    const messageIndex = index - (hasMoreMessages ? 1 : 0);
+    const message = messages[messageIndex];
+    if (!message) return null;
+    const previousMessage = messages[messageIndex - 1];
+    const own = (message.sender?._id || message.sender) === userId;
+    const previousSenderId = previousMessage?.sender?._id || previousMessage?.sender;
+    const senderId = message.sender?._id || message.sender;
+    const showDate = !previousMessage ||
+      new Date(previousMessage.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
+    const groupStart = !previousMessage || showDate || senderId !== previousSenderId;
+    return <MessageBubble
+      message={message}
+      showDate={showDate}
+      own={own}
+      groupStart={groupStart}
+      isLastOwnMessage={own && message._id === lastOwnMessageId}
+      isGroup={active?.type === 'group'}
+      userId={userId}
+      menuOpen={menuMessage === message._id}
+      onOpenProfile={openUserProfile}
+      onPreview={setPreviewImage}
+      onReact={reactToMessage}
+      onReply={beginReply}
+      onToggleMenu={toggleMessageMenu}
+    />;
+  }, [
+    active?.type,
+    beginReply,
+    hasMoreMessages,
+    lastOwnMessageId,
+    loadingOlder,
+    menuMessage,
+    messages,
+    openUserProfile,
+    reactToMessage,
+    toggleMessageMenu,
+    userId,
+  ]);
+  const virtualRows = useMemo(() => ({
+    getItemKey: getVirtualItemKey,
+    onMeasure: onMeasureMessage,
+    renderItem: renderVirtualMessage,
+  }), [getVirtualItemKey, onMeasureMessage, renderVirtualMessage]);
 
   async function uploadFile(file) {
     if (!file || !active) return;
+    shouldStickToBottomRef.current = true;
+    setShowNewMessages(false);
     if (file.size > 100 * 1024 * 1024) return toast.error('Files must be 100 MB or smaller.');
     const data = new FormData();
     data.append('file', file);
@@ -800,6 +1222,14 @@ function AppShell() {
       toast.error('Account deletion is incomplete. Retry cleanup before signing out.');
       return;
     }
+    if (pushTokenRef.current) {
+      try {
+        await api.delete('/api/users/push-token', { data: { token: pushTokenRef.current } });
+      } catch (error) {
+        console.warn('Push token could not be removed:', getErrorMessage(error));
+      }
+      pushTokenRef.current = null;
+    }
     try {
       await api.post('/api/auth/logout');
     } catch {
@@ -831,18 +1261,20 @@ function AppShell() {
   }
 
   if (booting) return (
-    <div className="boot-screen" role="status">
-      <div className="boot-skeleton" aria-hidden="true">
-        <span className="skeleton-avatar" />
-        <div><i /><i /><i /></div>
+    <div className="boot-screen" role="status" aria-live="polite" aria-label="Dream Chat is loading">
+      <div className="boot-logo" aria-hidden="true">
+        <DMark />
       </div>
-      <span>Making a little space…</span>
+      <div className="boot-name">DreamChat</div>
+      <div className="boot-loader" aria-hidden="true"><i /><i /><i /></div>
+      <span className="boot-caption">Making a little space…</span>
     </div>
   );
   if (!user) return <LoginPage />;
 
   return (
     <div className={`app-screen ${active ? 'conversation-open' : ''} ${active && profilePanelOpen ? 'profile-panel-visible' : ''}`}>
+      <ErrorBoundary fallbackClassName="side-rail">
       <aside className="side-rail">
         <div className="rail-brand">
           <DMark />
@@ -852,6 +1284,7 @@ function AppShell() {
           <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} badge={unreadCount} onClick={() => setSection('chats')} />
           <RailButton icon={<CircleUserRound />} label="Status" active={section === 'status'} onClick={() => setSection('status')} />
           <RailButton icon={<UserPlus />} label="Groups" active={section === 'groups'} onClick={() => setSection('groups')} />
+          <RailButton icon={<Phone />} label="Calls" active={section === 'calls'} onClick={() => setSection('calls')} />
           <RailButton icon={<Settings />} label="Settings" onClick={() => setShowProfile(true)} />
         </div>
         <div className="rail-bottom">
@@ -861,13 +1294,15 @@ function AppShell() {
           </button>
         </div>
       </aside>
+      </ErrorBoundary>
 
+      <ErrorBoundary fallbackClassName="inbox-panel">
       <aside className="inbox-panel">
         <header className="inbox-header">
           <div className="inbox-title-row">
             <div className="inbox-identity">
               <span className="eyebrow">DREAM CHAT</span>
-              <h1>{section === 'chats' ? 'Messages' : section === 'status' ? 'Status' : 'Groups'}</h1>
+              <h1>{section === 'chats' ? 'Messages' : section === 'status' ? 'Status' : section === 'calls' ? 'Calls' : 'Groups'}</h1>
             </div>
             <div className="inbox-actions">
               <button className="icon-button" aria-label="Start a chat" onClick={() => document.getElementById('user-search-input')?.focus()}><Plus size={21} /></button>
@@ -924,7 +1359,9 @@ function AppShell() {
                 ))}
               </div>
               <StatusStrip statuses={statuses} currentUser={user} onCreate={() => setSection('status')} onOpenStatus={(status) => { setViewingStatus(status); if (status.user?._id !== user._id) markStatusViewed(status._id, loadData); }} />
-              {conversationFilter !== 'groups' && conversations.filter((entry) => conversationFilter !== 'unread' || entry.unread > 0).map((entry) => (
+              {dataLoading && !conversations.length && !groups.length && <div className="list-load-state" role="status"><span className="spinner" aria-hidden="true" /> Loading conversations…</div>}
+              {dataError && <div className="list-error-banner" role="alert"><span>Couldn’t load conversations. {dataError}</span><button type="button" onClick={() => void retryDataLoad()}>Retry</button></div>}
+              {conversationFilter !== 'groups' && filteredConversations.map((entry) => (
                 <div key={entry.user._id} className={`conversation-row ${active?.id === entry.user._id ? 'selected' : ''}`}>
                   <button type="button" className="conversation-profile-avatar" aria-label={`View ${entry.user.name}'s profile`} onClick={() => void openUserProfile(entry.user)}>
                     <Avatar person={entry.user} online={entry.user.isOnline} />
@@ -940,14 +1377,16 @@ function AppShell() {
                   </div>
                 </div>
               ))}
-              {conversationFilter !== 'personal' && conversationFilter !== 'unread' && groups.map((group) => (
+              {conversationFilter !== 'personal' && conversationFilter !== 'unread' && filteredGroups.map((group) => (
                 <button key={group._id} className={`conversation-row ${active?.id === group._id ? 'selected' : ''}`} onClick={() => openConversation(group, 'group')}>
                   <span className="conversation-group-avatar" aria-hidden="true"><UsersRound size={23} /></span>
                   <span className="conversation-copy"><span className="conversation-line"><b>{group.name}</b><small>GROUP</small></span><span className="conversation-line"><small>{group.members.length} members</small></span></span>
                 </button>
               ))}
-              {(conversationFilter === 'groups' ? !groups.length : conversationFilter === 'personal' ? !conversations.length : conversationFilter === 'unread' ? !conversations.some((entry) => entry.unread > 0) : !conversations.length && !groups.length) && <EmptyPanel title="A good conversation starts here" detail="Search for a friend by exact username to say hello." />}
+              {!dataLoading && !dataError && (conversationFilter === 'groups' ? !groups.length : conversationFilter === 'personal' ? !conversations.length : conversationFilter === 'unread' ? !conversations.some((entry) => entry.unread > 0) : !conversations.length && !groups.length) && <EmptyPanel title="A good conversation starts here" detail="Search for a friend by exact username to say hello." />}
             </>
+          ) : section === 'calls' ? (
+            <CallHistoryPage userId={user._id} />
           ) : section === 'status' ? (
             <StatusPage statuses={statuses} user={user} onChanged={loadData} />
           ) : (
@@ -959,14 +1398,16 @@ function AppShell() {
           <button onClick={() => setShowProfile(true)}><Avatar person={user} size="small" /><span><b>{user.name}</b><small>@{user.username}</small></span><MoreHorizontal size={19} /></button>
         </footer>
       </aside>
+      </ErrorBoundary>
 
+      <ErrorBoundary fallbackClassName="chat-panel">
       <main className={`chat-panel ${active ? 'chat-active' : ''}`}>
         {!active ? (
           <div className="welcome-panel">
             <div className="welcome-illustration"><div className="welcome-orbit"><MessageCircle size={45} /></div><span className="sparkle sparkle-a">✳</span><span className="sparkle sparkle-b">✳</span></div>
-            <span className="eyebrow">A LITTLE LESS NOISE, A LITTLE MORE YOU</span>
-            <h2>Make a moment<br />of <em>connection.</em></h2>
-            <p>Pick up a conversation or find someone new.<br />Your people are just a message away.</p>
+            <span className="eyebrow">YOUR CONVERSATIONS</span>
+            <h2>Start a <em>conversation.</em></h2>
+            <p>Choose a recent chat or find someone by username.</p>
             <button className="primary-button" onClick={() => document.querySelector('.search-box input')?.focus()}><Search size={16} /> Find someone</button>
             <div className="welcome-footnote"><span /> Your messages are yours alone.</div>
           </div>
@@ -990,7 +1431,7 @@ function AppShell() {
               )}
               <button type="button" className="icon-button profile-panel-toggle" aria-label={profilePanelOpen ? 'Hide conversation details' : 'Show conversation details'} aria-controls="conversation-details-panel" aria-expanded={profilePanelOpen} onClick={() => setProfilePanelOpen((open) => !open)}><Info size={20} /></button>
             </header>
-            <div className="message-scroll" ref={scrollRef} onScroll={handleMessageScroll}>
+            <div className="message-scroll">
               <div className="conversation-intro">
                 {active.type === 'user' ? (
                   <button type="button" className="conversation-intro-profile" aria-label={`View ${activePerson?.name || 'user'}'s profile`} onClick={() => void openUserProfile(activePerson)}>
@@ -1007,53 +1448,51 @@ function AppShell() {
                 {active.type === 'group' && <span>Created {formatDate(activePerson?.createdAt)}</span>}
                 <small>Messages are just between you and {active.type === 'group' ? 'the group' : activePerson?.name}.</small>
               </div>
-              {loadingOlder && <div className="history-loader" role="status">Loading older messages…</div>}
-              {messages.length === 0 && <div className="empty-chat">This is the beginning of something good. Say hello.</div>}
-              {messages.map((message, index) => {
-                const own = message.sender?._id === user._id || message.sender === user._id;
-                const prior = messages[index - 1];
-                const showDate = !prior || new Date(prior.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
-                const senderId = message.sender?._id || message.sender;
-                const priorSenderId = prior?.sender?._id || prior?.sender;
-                const groupStart = !prior || showDate || senderId !== priorSenderId;
-                const isLastOwnMessage = own && !messages.slice(index + 1).some((item) => (item.sender?._id || item.sender) === user._id);
-                return (
-                  <div key={message._id} className={`message-wrap ${own ? 'message-own' : ''} ${groupStart ? 'message-group-start' : 'message-continuation'}`}>
-                    {showDate && <div className="date-divider"><span>{formatDate(message.createdAt)}</span></div>}
-                    {!own && <button type="button" className={`message-sender-profile ${groupStart ? '' : 'message-avatar-spacer'}`} aria-label={`View ${message.sender?.name || 'sender'}'s profile`} onClick={() => void openUserProfile(message.sender)}>
-                      <Avatar person={message.sender} size="small" />
-                    </button>}
-                    <div className={`message-bubble ${own ? 'outgoing' : 'incoming'} ${message.type === 'image' ? 'message-image-bubble' : ''}`} onDoubleClick={() => reactToMessage(message._id, '❤️')}>
-                      {active.type === 'group' && !own && <button type="button" className="sender-name" onClick={() => void openUserProfile(message.sender)}>{message.sender?.name || 'Dream Chat user'}</button>}
-                      {message.replyTo && <div className="quoted-message">{message.replyTo.content || 'Attachment'}</div>}
-                      {message.type === 'image' && (
-                        <div className="image-message-card">
-                          <button
-                            type="button"
-                            className="image-preview-trigger"
-                            aria-label={`Preview ${message.fileName || 'photo'}`}
-                            onClick={() => setPreviewImage(message)}
-                          >
-                            <img className="message-image" src={message.fileURL} alt={message.fileName || 'Shared image'} loading="lazy" />
-                          </button>
-                          <ImageMessageActions message={message} userId={user._id} onReact={reactToMessage} />
-                        </div>
-                      )}
-                      {message.type === 'video' && <video className="message-video" src={message.fileURL} controls preload="metadata" />}
-                      {message.type === 'audio' && <audio src={message.fileURL} controls />}
-                      {message.type === 'document' && <a className="document-link" href={message.fileURL} target="_blank" rel="noreferrer"><FileText size={23} /><span><b>{message.fileName || 'Document'}</b><small>{formatSize(message.fileSize)}</small></span></a>}
-                      {message.type === 'text' && message.content && <p>{message.content}</p>}
-                      <span className="message-meta"><time>{formatTime(message.createdAt)}</time>{own && <MessageStatusMark status={message.status} />}</span>
-                      <button className="message-more" aria-label="Message actions" onClick={() => setMenuMessage(menuMessage === message._id ? null : message._id)}><MoreHorizontal size={14} /></button>
-                      {menuMessage === message._id && <div className="message-menu"><button onClick={() => { setReply(message); setMenuMessage(null); }}>Reply</button><button onClick={() => navigator.clipboard.writeText(message.content || message.fileURL).then(() => toast.success('Copied'))}>Copy</button></div>}
-                      {message.reactions?.length > 0 && <div className="message-reaction-pill" aria-label="Message reactions">{message.reactions.map((reaction, reactionIndex) => <span key={`${reaction.emoji}-${reactionIndex}`}>{reaction.emoji}</span>)}</div>}
-                      {isLastOwnMessage && message.status === 'read' && <small className="seen-label">Seen</small>}
-                    </div>
-                  </div>
-                );
-              })}
+              {messagesLoading && messages.length === 0 && <div className="message-load-state" role="status"><span className="spinner" aria-hidden="true" /> Loading messages…</div>}
+              {messagesError && <div className="message-error-banner" role="alert"><span>Couldn’t load messages. {messagesError}</span><button type="button" onClick={retryMessageLoad}>Retry</button></div>}
+              {messages.length === 0 && !messagesLoading && !messagesError && <div className="empty-chat">This is the beginning of something good. Say hello.</div>}
+              <div className="message-list-viewport">
+                <AutoSizer style={{ height: '100%', width: '100%' }} renderProp={({ height, width }) => {
+                  if (!height || !width) return null;
+                  return <InfiniteLoader
+                    isItemLoaded={(index) => !(hasMoreMessages && index === 0) && Boolean(messages[index - (hasMoreMessages ? 1 : 0)])}
+                    itemCount={virtualItemCount}
+                    loadMoreItems={loadOlderMessages}
+                    threshold={3}
+                  >
+                    {({ onItemsRendered, ref: registerList }) => <VariableSizeList
+                      ref={(list) => { listRef.current = list; if (list) registerList(list); }}
+                      outerRef={scrollRef}
+                      className="message-virtual-list"
+                      height={height}
+                      width={width}
+                      itemCount={virtualItemCount}
+                      itemData={virtualRows}
+                      itemKey={getVirtualItemKey}
+                      itemSize={getVirtualItemSize}
+                      onItemsRendered={(range) => {
+                        onItemsRendered(range);
+                        if (shouldStickToBottomRef.current && range.visibleStopIndex < virtualItemCount - 1) {
+                          window.requestAnimationFrame(() => listRef.current?.scrollToItem(virtualItemCount - 1, 'end'));
+                        }
+                      }}
+                      onScroll={handleMessageScroll}
+                      overscanCount={8}
+                      role="log"
+                      aria-live="polite"
+                      aria-label="Messages"
+                    >{MessageVirtualRow}</VariableSizeList>}
+                  </InfiniteLoader>;
+                }} />
+              </div>
               {typing && <div className="typing-bubble"><i /><i /><i /><span>typing</span></div>}
             </div>
+            {showNewMessages && <button type="button" className="new-messages-button" onClick={() => {
+              const container = scrollRef.current;
+              shouldStickToBottomRef.current = true;
+              setShowNewMessages(false);
+              if (container) listRef.current?.scrollToItem(virtualItemCount - 1, 'end');
+            }}>New messages ↓</button>}
             <form className="composer" onSubmit={sendMessage}>
               {reply && <div className="reply-bar"><span><small>REPLYING TO</small>{reply.content || 'Attachment'}</span><button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><X size={17} /></button></div>}
               <div className="composer-row">
@@ -1067,6 +1506,7 @@ function AppShell() {
           </>
         )}
       </main>
+      </ErrorBoundary>
 
       {active && <ConversationProfilePanel person={activePerson} isGroup={active.type === 'group'} open={profilePanelOpen} members={activePerson?.members || []} sharedImages={sharedImages} onClose={() => setProfilePanelOpen(false)} onPreview={setPreviewImage} />}
       {showProfile && <ProfileModal user={user} theme={theme} onThemeChange={setTheme} onClose={() => setShowProfile(false)} onSave={saveUser} onUpdateSettings={updateSettings} onLogout={onLogout} onDeleteAccount={onDeleteAccount} />}
@@ -1079,6 +1519,7 @@ function AppShell() {
         <RailButton icon={<MessageCircle />} label="Chats" active={section === 'chats'} onClick={() => { setSection('chats'); setActive(null); setMessages([]); }} />
         <RailButton icon={<CircleUserRound />} label="Status" active={section === 'status'} onClick={() => { setSection('status'); setActive(null); setMessages([]); }} />
         <RailButton icon={<UserPlus />} label="Groups" active={section === 'groups'} onClick={() => { setSection('groups'); setActive(null); setMessages([]); }} />
+        <RailButton icon={<Phone />} label="Calls" active={section === 'calls'} onClick={() => { setSection('calls'); setActive(null); setMessages([]); }} />
         <RailButton icon={<Settings />} label="Settings" onClick={() => setShowProfile(true)} />
       </nav>
     </div>
@@ -1128,7 +1569,7 @@ function ConversationProfilePanel({ person, isGroup, open, members, sharedImages
           <div className="details-media-grid">
             {sharedImages.map((message) => (
               <button type="button" key={message._id} aria-label={`Preview ${message.fileName || 'shared image'}`} onClick={() => onPreview(message)}>
-                <img src={message.fileURL} alt={message.fileName || 'Shared image'} loading="lazy" />
+                <img src={getCloudinaryImageUrl(message.fileURL, 'q_auto,f_auto,w_300') || getSafeHttpsUrl(message.fileURL) || undefined} alt={message.fileName || 'Shared image'} loading="lazy" decoding="async" />
               </button>
             ))}
           </div>
@@ -1227,6 +1668,7 @@ function StoryViewer({ status, statuses = [], onViewed, onClose }) {
   const [currentId, setCurrentId] = useState(status._id);
   const currentIndex = Math.max(0, storyList.findIndex((item) => item._id === currentId));
   const current = storyList[currentIndex] || status;
+  const dialogRef = useRef(null);
   function moveStory(direction) {
     const nextIndex = currentIndex + direction;
     if (nextIndex < 0 || nextIndex >= storyList.length) {
@@ -1237,21 +1679,16 @@ function StoryViewer({ status, statuses = [], onViewed, onClose }) {
     setCurrentId(nextStory._id);
     onViewed?.(nextStory);
   }
-  useEffect(() => {
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') onClose();
-      if (event.key === 'ArrowLeft') moveStory(-1);
-      if (event.key === 'ArrowRight') moveStory(1);
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+  useDialogFocusTrap(dialogRef, onClose, (event) => {
+    if (event.key === 'ArrowLeft') moveStory(-1);
+    if (event.key === 'ArrowRight') moveStory(1);
   });
-  return <div className="story-overlay" role="dialog" aria-modal="true" aria-label="View story" onClick={onClose}>
+  return <div ref={dialogRef} className="story-overlay" role="dialog" aria-modal="true" aria-label="View story" tabIndex={-1} onClick={onClose}>
     <button className="story-close" aria-label="Close story" onClick={onClose}><X size={20} /></button>
     <div className="story-card" style={{ backgroundColor: current.backgroundColor || '#315c55' }} onClick={(event) => event.stopPropagation()}>
       <div className="story-progress" aria-hidden="true">{storyList.map((item, index) => <span key={item._id}><i className={index === currentIndex ? 'current' : index < currentIndex ? 'complete' : ''} /></span>)}</div>
       <div className="story-author"><Avatar person={current.user} size="small" /><span><b>{current.user?.name || 'Your status'}</b><small>{formatTime(current.createdAt)}</small></span></div>
-      <div className="story-content">{current.type === 'text' ? <p>{current.content}</p> : current.type === 'video' ? <video src={current.fileURL} autoPlay controls playsInline /> : <img src={current.fileURL} alt="Shared story" />}</div>
+      <div className="story-content">{current.type === 'text' ? <p>{current.content}</p> : current.type === 'video' ? <video src={getSafeHttpsUrl(current.fileURL) || undefined} autoPlay controls playsInline /> : <img src={getCloudinaryImageUrl(current.fileURL, 'q_auto,f_auto,w_800') || getSafeHttpsUrl(current.fileURL) || undefined} alt="Shared story" decoding="async" />}</div>
       {current.user?.name && current.viewerCount > 0 && <small className="story-views">{current.viewerCount} views</small>}
       <button type="button" className="story-tap-zone story-tap-left" aria-label="Previous story" onClick={() => moveStory(-1)} />
       <button type="button" className="story-tap-zone story-tap-right" aria-label="Next story" onClick={() => moveStory(1)} />
@@ -1270,6 +1707,51 @@ async function markStatusViewed(id, onChanged) {
 
 function GroupsPage({ groups, onSelect, onCreate }) {
   return <section className="groups-page"><div className="section-heading section-heading-row"><span>YOUR GROUPS</span><button onClick={onCreate}><Plus size={16} /> Create</button></div>{groups.map((group) => <button key={group._id} className="group-row" onClick={() => onSelect(group)}><Avatar person={{ name: group.name, photoURL: group.photoURL }} /><span><b>{group.name}</b><small>{group.members.length} people · {group.description || 'A shared space'}</small></span><ChevronDown size={16} /></button>)}{groups.length === 0 && <EmptyPanel title="Find your people" detail="Create a group to bring your favorite people together." />}</section>;
+}
+
+function CallHistoryPage({ userId }) {
+  const [calls, setCalls] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    api.get('/api/calls/history', { params: { limit: 50 } })
+      .then(({ data }) => { if (active) setCalls(data.calls); })
+      .catch((requestError) => { if (active) setError(getErrorMessage(requestError)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [retry]);
+
+  const retryHistory = () => {
+    setLoading(true);
+    setError('');
+    setRetry((current) => current + 1);
+  };
+
+  return <section className="call-history-page" aria-label="Recent calls">
+    {loading && <div className="list-load-state" role="status"><span className="spinner" aria-hidden="true" /> Loading calls…</div>}
+    {error && <div className="list-error-banner" role="alert"><span>Couldn’t load call history. {error}</span><button type="button" onClick={retryHistory}>Retry</button></div>}
+    {!loading && !error && !calls.length && <EmptyPanel title="No calls yet" detail="Your recent voice and video calls will appear here." />}
+    {!loading && !error && calls.map((call) => {
+      const outgoing = String(call.caller?._id) === String(userId);
+      const contact = outgoing ? call.receiver : call.caller;
+      const typeLabel = call.callType === 'video' ? 'Video call' : 'Voice call';
+      return <article className="call-history-row" key={call.callId}>
+        <Avatar person={contact || { name: 'Unknown contact' }} />
+        <div className="call-history-copy">
+          <div className="call-history-title"><b>{contact?.name || 'Unknown contact'}</b><time>{formatTime(call.createdAt)}</time></div>
+          <div className="call-history-meta">
+            <span className={`call-history-status ${call.status}`}>{call.status}</span>
+            <span>{outgoing ? 'Outgoing' : 'Incoming'} · {typeLabel}</span>
+            {call.status === 'answered' && <span>{formatCallDuration(call.duration)}</span>}
+          </div>
+        </div>
+        <span className="call-history-type" aria-label={typeLabel}>{call.callType === 'video' ? <Video size={18} /> : <Phone size={18} />}</span>
+      </article>;
+    })}
+  </section>;
 }
 
 function NewGroupModal({ onClose, onCreated }) {
@@ -1389,6 +1871,7 @@ function ProfileModal({ user, theme, onThemeChange, onClose, onSave, onUpdateSet
     photo: 'everyone',
     online: 'everyone',
     readReceipts: true,
+    typingIndicator: true,
     ...user.privacy,
   });
   const [availability, setAvailability] = useState(null);
@@ -1520,6 +2003,7 @@ function ProfileModal({ user, theme, onThemeChange, onClose, onSave, onUpdateSet
         <p>Your account is connected with Google. Your direct messages are visible only to you and the recipient.</p>
         {['lastSeen', 'photo', 'online'].map((field) => <label className="privacy-setting" key={field}><span><b>{field === 'lastSeen' ? 'Last seen' : field === 'photo' ? 'Profile photo' : 'Online status'}</b><small>Who can see this information</small></span><select value={privacy[field]} onChange={(event) => savePrivacy(field, event.target.value)}><option value="everyone">Everyone</option>{field !== 'online' && <option value="contacts">My contacts</option>}<option value="nobody">Nobody</option></select></label>)}
         <label className="privacy-toggle"><span><b>Read receipts</b><small>Share when you have read a message</small></span><input type="checkbox" checked={privacy.readReceipts} onChange={(event) => savePrivacy('readReceipts', event.target.checked)} /></label>
+        <label className="privacy-toggle"><span><b>Typing indicator</b><small>Let contacts know when you’re typing</small></span><input type="checkbox" checked={privacy.typingIndicator} onChange={(event) => savePrivacy('typingIndicator', event.target.checked)} /></label>
         <button className="logout-button" onClick={onLogout}><LogOut size={16} /> Sign out</button>
       </div> : <div className="privacy-panel">
         <label className="privacy-toggle"><span><b>Appearance</b><small>Choose the appearance for this device</small></span><select value={theme} onChange={(event) => onThemeChange(event.target.value)} aria-label="Appearance"><option value="dark">Dark</option><option value="light">Light</option></select></label>
@@ -1533,35 +2017,7 @@ function ProfileModal({ user, theme, onThemeChange, onClose, onSave, onUpdateSet
 
 function Modal({ title, onClose, children }) {
   const dialogRef = useRef(null);
-  useEffect(() => {
-    const previousFocus = document.activeElement;
-    const dialog = dialogRef.current;
-    const focusable = () => dialog?.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])') || [];
-    focusable()[0]?.focus();
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        onClose();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const buttons = focusable();
-      if (!buttons.length) return;
-      const first = buttons[0];
-      const last = buttons[buttons.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      if (previousFocus instanceof HTMLElement) previousFocus.focus();
-    };
-  }, [onClose]);
+  useDialogFocusTrap(dialogRef, onClose);
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section ref={dialogRef} className="modal-card" role="dialog" aria-modal="true" aria-label={title}><header><h2>{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={19} /></button></header>{children}</section></div>;
 }
 
@@ -1572,6 +2028,13 @@ function formatTime(value) {
   return date.toDateString() === today.toDateString()
     ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function formatCallDuration(value) {
+  const duration = Math.max(0, Number(value) || 0);
+  const minutes = Math.floor(duration / 60);
+  const seconds = duration % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
 function normalizeSearchUsername(value) {
@@ -1631,7 +2094,7 @@ function Root() {
       document.documentElement.dataset.theme = 'light';
     }
   }, []);
-  return <BrowserRouter><NetworkStatus /><Routes><Route path="/login" element={<LoginPage />} /><Route path="/setup" element={<SetupPage />} /><Route path="*" element={<AppShell />} /></Routes></BrowserRouter>;
+  return <BrowserRouter><NetworkStatus /><Suspense fallback={<div className="route-loading" role="status">Loading page…</div>}><Routes><Route path="/download" element={<DownloadPage />} /><Route path="/login" element={<LoginPage />} /><Route path="/setup" element={<SetupPage />} /><Route path="*" element={<AppShell />} /></Routes></Suspense></BrowserRouter>;
 }
 
 function NetworkStatus() {

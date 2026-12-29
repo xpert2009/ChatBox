@@ -1,4 +1,5 @@
 const { app, BrowserWindow, shell } = require('electron');
+const path = require('node:path');
 
 const APP_URL = 'https://chatbox-frontend-xpert2009.vercel.app';
 const APP_HOST = new URL(APP_URL).hostname;
@@ -9,6 +10,7 @@ const WINDOW_OPTIONS = {
   minHeight: 600,
   autoHideMenuBar: true,
   backgroundColor: '#EAF0F8',
+  icon: path.join(__dirname, 'dreamchat-logo.ico'),
   webPreferences: {
     contextIsolation: true,
     nodeIntegration: false,

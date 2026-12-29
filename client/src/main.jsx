@@ -13,12 +13,16 @@ function syncAuroraPlayback() {
 
 document.addEventListener('visibilitychange', syncAuroraPlayback)
 syncAuroraPlayback()
-startBackendKeepAlive()
+
+const scheduleIdleTask = window.requestIdleCallback || ((callback) => window.setTimeout(callback, 1))
+scheduleIdleTask(() => startBackendKeepAlive())
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
+    scheduleIdleTask(() => {
     navigator.serviceWorker.register('/sw.js').catch((error) => {
       console.warn('Dream Chat service worker registration failed:', error)
+    })
     })
   })
 }
@@ -28,3 +32,10 @@ createRoot(document.getElementById('root')).render(
     <App />
   </StrictMode>,
 )
+
+window.setTimeout(() => {
+  const startup = document.getElementById('app-startup')
+  if (!startup) return
+  startup.classList.add('is-hidden')
+  window.setTimeout(() => startup.remove(), 220)
+}, 420)

@@ -6,3 +6,5 @@ dist/
 coverage/
 npm-debug.log*
 AUDIT.md
+.vercel
+.env*

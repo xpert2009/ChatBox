@@ -21,10 +21,12 @@
     },
     "files": [
       "main.cjs",
+      "dreamchat-logo.ico",
       "package.json"
     ],
     "win": {
       "target": "nsis",
+      "icon": "dreamchat-logo.ico",
       "artifactName": "DreamChat-Setup-${version}-${arch}.${ext}"
     },
     "nsis": {

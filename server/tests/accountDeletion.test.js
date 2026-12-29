@@ -6,6 +6,7 @@ import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { v2 as cloudinary } from 'cloudinary';
 import {
+  CallHistory,
   Group,
   GroupMessage,
   Media,
@@ -40,6 +41,7 @@ async function createScenario(t, behavior = {}) {
     groupMessageDeleteMany: GroupMessage.deleteMany,
     statusDeleteMany: Status.deleteMany,
     notificationDeleteMany: Notification.deleteMany,
+    callHistoryDeleteMany: CallHistory.deleteMany,
     groupUpdateMany: Group.updateMany,
     cloudinaryDestroy: cloudinary.uploader.destroy,
   };
@@ -58,6 +60,7 @@ async function createScenario(t, behavior = {}) {
     localDeleteCalls: 0,
     userDeleteCalls: 0,
     sessionDeleteCalls: 0,
+    callDeleteCalls: 0,
     firebaseExists: true,
   };
   const app = initializeApp({ projectId: 'account-deletion-test' }, `account-deletion-test-${Math.random()}`);
@@ -94,6 +97,7 @@ async function createScenario(t, behavior = {}) {
   GroupMessage.deleteMany = async () => { state.localDeleteCalls += 1; return { deletedCount: 1 }; };
   Status.deleteMany = async () => { state.localDeleteCalls += 1; return { deletedCount: 1 }; };
   Notification.deleteMany = async () => { state.localDeleteCalls += 1; return { deletedCount: 1 }; };
+  CallHistory.deleteMany = async () => { state.callDeleteCalls += 1; return { deletedCount: 1 }; };
   Group.updateMany = async () => { state.localDeleteCalls += 1; return { modifiedCount: 1 }; };
   cloudinary.uploader.destroy = async (...args) => {
     state.cloudinaryDeleteCalls += 1;
@@ -112,6 +116,7 @@ async function createScenario(t, behavior = {}) {
     GroupMessage.deleteMany = originals.groupMessageDeleteMany;
     Status.deleteMany = originals.statusDeleteMany;
     Notification.deleteMany = originals.notificationDeleteMany;
+    CallHistory.deleteMany = originals.callHistoryDeleteMany;
     Group.updateMany = originals.groupUpdateMany;
     cloudinary.uploader.destroy = originals.cloudinaryDestroy;
     firebaseAuth.verifyIdToken = originalVerifyIdToken;
@@ -178,6 +183,7 @@ test('account deletion succeeds after external and local cleanup', async (t) => 
   assert.equal((await response.json()).success, true);
   assert.equal(scenario.state.firebaseDeleteCalls, 1);
   assert.equal(scenario.state.localDeleteCalls, 6);
+  assert.equal(scenario.state.callDeleteCalls, 1);
   assert.equal(scenario.state.userDeleteCalls, 1);
   assert.equal(scenario.state.sessionDeleteCalls, 1);
 });

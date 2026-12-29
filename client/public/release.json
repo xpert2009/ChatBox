@@ -1,0 +1,15 @@
+{
+  "version": "1.0.1",
+  "releaseDate": "2026-12-29",
+  "apkUrl": "https://github.com/xpert2009/ChatBox/releases/download/v1.0.1/DreamChat-1.0.1.apk",
+  "apkSize": "6.3 MB",
+  "requiredAndroid": "Android 8.0 or later",
+  "changelog": [
+    "Simple, private conversations",
+    "Direct and group messaging",
+    "Photo, video, audio, and document sharing",
+    "Faster startup and app loading",
+    "Updated consistent Dream Chat branding",
+    "Improved Android app release support"
+  ]
+}

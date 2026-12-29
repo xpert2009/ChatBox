@@ -124,7 +124,7 @@ router.put('/profile', async (req, res, next) => {
 
 router.put('/privacy', async (req, res, next) => {
   try {
-    const { lastSeen, photo, online, readReceipts } = req.body;
+    const { lastSeen, photo, online, readReceipts, typingIndicator } = req.body;
     const choices = {
       lastSeen: ['everyone', 'contacts', 'nobody'],
       photo: ['everyone', 'contacts', 'nobody'],
@@ -138,7 +138,10 @@ router.put('/privacy', async (req, res, next) => {
     if (readReceipts !== undefined && typeof readReceipts !== 'boolean') {
       return res.status(400).json({ error: 'readReceipts must be a boolean.' });
     }
-    for (const field of ['lastSeen', 'photo', 'online', 'readReceipts']) {
+    if (typingIndicator !== undefined && typeof typingIndicator !== 'boolean') {
+      return res.status(400).json({ error: 'typingIndicator must be a boolean.' });
+    }
+    for (const field of ['lastSeen', 'photo', 'online', 'readReceipts', 'typingIndicator']) {
       if (req.body[field] !== undefined) req.user.privacy[field] = req.body[field];
     }
     await req.user.save();
@@ -146,6 +149,34 @@ router.put('/privacy', async (req, res, next) => {
     io.to(`user:${req.user.id}`).emit('account_updated', req.user.toObject());
     await refreshUserPresence(io, req.user.id);
     res.json({ user: req.user });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/push-token', async (req, res, next) => {
+  try {
+    const token = req.body?.token;
+    if (typeof token !== 'string' || token.length < 1 || token.length > 4096 || /[\u0000-\u001f\u007f]/.test(token)) {
+      return res.status(400).json({ error: 'A valid push token is required.' });
+    }
+    req.user.pushTokens.addToSet(token);
+    await req.user.save();
+    res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/push-token', async (req, res, next) => {
+  try {
+    const token = req.body?.token;
+    if (typeof token !== 'string' || token.length < 1 || token.length > 4096 || /[\u0000-\u001f\u007f]/.test(token)) {
+      return res.status(400).json({ error: 'A valid push token is required.' });
+    }
+    req.user.pushTokens.pull(token);
+    await req.user.save();
+    res.json({ success: true });
   } catch (error) {
     next(error);
   }
